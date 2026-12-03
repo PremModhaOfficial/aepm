@@ -135,9 +135,11 @@ const CASES = [
   ["Router reads the ticket state", "bash", { command: "cat .factory/state.md" }, MAIN, false],
   ["Router runs the gate", "bash", { command: "bash .factory/gates/gate.sh fast --sha 0000000000000000000000000000000000000000 --ticket-file /home/x/.factory/tickets/T-1.md" }, MAIN, false],
   // T-32: one row per shape the guard's `bash .factory/scripts/[\w.-]+.sh` rule
-  // admits. The wake path rides that one regex, so a widening of it — or a new
-  // judged-file writer dropped into scripts/ — has to fail a test here rather
-  // than wait for a review to notice. The gate row above covers gates/gate.sh.
+  // admits, so a widening of it fails a test rather than waiting for a review to
+  // notice. The gate row above covers gates/gate.sh. A new judged-file writer
+  // inside scripts/ is NOT caught here and cannot be: the guard judges a name
+  // shape and never reads the script, so such a row is green before the writer
+  // lands and after. That needs a name allowlist or a content check.
   ["Router runs ticket.sh next", "bash", { command: "bash .factory/scripts/ticket.sh next" }, MAIN, false],
   ["Router runs sweep.sh", "bash", { command: "bash .factory/scripts/sweep.sh" }, MAIN, false],
   ["Router runs stop.sh status", "bash", { command: "bash .factory/scripts/stop.sh status" }, MAIN, false],
@@ -150,6 +152,13 @@ const CASES = [
   // payload is `git commit`, which safety.ts does not block — this row rides
   // router-guard alone, as the `ls && git commit` row does.
   ["Router chains a factory script with a commit", "bash", { command: "bash .factory/scripts/ticket.sh next; git commit -am x" }, MAIN, true],
+  // T-32 round 2: the rows above are one-sided — each asserts only that an
+  // admitted shape stays admitted, which is why deleting the rule fails 7 of
+  // them and every widening of it fails none. These three name what the rule
+  // must REFUSE, so a rule that grows past `scripts/[\w.-]+\.sh` turns them red.
+  ["Router is refused bash .factory/config.yml", "bash", { command: "bash .factory/config.yml" }, MAIN, true],
+  ["Router is refused a nested factory script", "bash", { command: "bash .factory/scripts/sub/x.sh" }, MAIN, true],
+  ["Router is refused a non-shell file in scripts", "bash", { command: "bash .factory/scripts/x.py" }, MAIN, true],
   ["Router lists remotes", "bash", { command: "git remote -v" }, MAIN, false],
   ["Router lists branches", "bash", { command: "git branch -a" }, MAIN, false],
   ["Router lists branches verbosely", "bash", { command: "git branch -v" }, MAIN, false],
