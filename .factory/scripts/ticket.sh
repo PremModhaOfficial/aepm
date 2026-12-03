@@ -55,6 +55,12 @@ block_scalar() { # write stdin as an indented block scalar body
   sed 's/^/  /'
 }
 
+# One rule for both writers: `new --base` and `set <T> base`, since `new` prints
+# `ticket.sh set $id base <ref>` as the recovery path and that was the unvalidated
+# one. Allowed set = a git revision minus router-guard's SHELL_META characters.
+BASE_CHARS='A-Za-z0-9._/~^@+-'
+bad_base() { case "$1" in *[!$BASE_CHARS]*) return 0 ;; esac; return 1; }
+
 # fm_set edits only the front matter, inserting the key before its closing ---
 fm_set() {
   local f="$1" k="$2" v="$3" tmp s valid
@@ -78,6 +84,11 @@ fm_set() {
       valid=1
     done
     [ -n "$valid" ] || { echo "unknown stage: $v — one of: $STAGES" >&2; exit 2; }
+  fi
+  # An empty value clears the field; anything a ref cannot carry is refused here.
+  if [ "$k" = base ] && bad_base "$v"; then
+    echo "base '$v' carries whitespace or a character router-guard refuses in a pasted command (allowed: $BASE_CHARS); nothing was written" >&2
+    exit 2
   fi
   # Same directory as the target, so the final mv is rename(2) and not a
   # cross-device copy: `/tmp` is another device than the ticket dir (measured
@@ -152,6 +163,11 @@ case "$cmd" in
       # caller's mistake and must say so: `$2` unset aborted under `set -u` with
       # bash's own `unbound variable` and exit 1 (measured on all five arms at
       # 75c13cb, `--base` last), which a caller cannot tell from a real failure.
+      # Membership before arity: `--bogus` is not a flag missing a value, it is not a flag.
+      case "$1" in
+        --request|--scope|--authority|--issue|--base) ;;
+        *) echo "unknown flag: $1" >&2; exit 2 ;;
+      esac
       [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
       case "$1" in
         --request) request="$2"; shift 2 ;;
@@ -180,9 +196,9 @@ case "$cmd" in
     # ( ) { } ! \ ; & | < >), so `main@{1}` is refused by name rather than
     # silently becoming `main1`; gate.sh still refuses a base that does not
     # resolve, which is the backstop this cannot be.
-    case "$base" in
-      *[!A-Za-z0-9._/~^@+-]*) echo "--base '$base' carries whitespace or a character router-guard refuses in a pasted command (allowed: A-Za-z0-9._/-~^@+); nothing was filed" >&2; exit 2 ;;
-    esac
+    if bad_base "$base"; then
+      echo "--base '$base' carries whitespace or a character router-guard refuses in a pasted command (allowed: $BASE_CHARS); nothing was filed" >&2; exit 2
+    fi
     case "$authority" in explicit|inferred) ;; *) echo "--authority explicit|inferred" >&2; exit 2 ;; esac
     # The id is derived from a listing, so two concurrent calls can pick the same
     # one — measured in 2 of 12 runs, and the second `>` truncated the first, which
@@ -268,7 +284,7 @@ case "$cmd" in
       } >"$tmpf" ); then
         # 0644, the mode `> "$file"` gave under the usual umask; mktemp's own is
         # 0600 and a silent mode change is drift nobody asked for.
-        chmod 0644 "$tmpf"
+        chmod 0644 "$tmpf" || { rm -f "$tmpf"; echo "new: could not set $tmpf to 0644; nothing was filed" >&2; exit 1; }
         if ln "$tmpf" "$file"; then rm -f "$tmpf"; break; fi
         rm -f "$tmpf"
         if [ ! -e "$file" ]; then
@@ -328,8 +344,8 @@ case "$cmd" in
     # script reads no task state at all, so it cannot tell a live task from a dead
     # one and must not pretend to. The flag requires the recorded id exactly (the
     # last word, the same match `done` uses and for the same reason: a substring
-    # test cleared task-10 for task-1) and records who replaced what before it
-    # dispatches, so the ledger always says what was declared.
+    # test cleared task-10 for task-1) and records who replaced what once the
+    # replacement has landed, so the ledger never describes a write that did not.
     stale=""
     if [ $# -gt 3 ]; then
       [ "$4" = --stale ] || { echo "unknown flag: $4" >&2; exit 2; }
@@ -346,13 +362,15 @@ case "$cmd" in
         echo "REFUSED: --stale $stale is not the recorded task (${live##* }); nothing was written" >&2
         exit 2
       fi
-      fm_set "$t" live_task ""
-      ledger "$(basename "$t" .md)" router task-replaced "$live -> $role $tid"
     elif [ -n "$stale" ]; then
       echo "REFUSED: --stale $stale on $1, which records no live task; nothing was written" >&2
       exit 2
     fi
     fm_set "$t" live_task "$role $tid"
+    # The row follows the write: a failed ledger must not claim a replacement.
+    if [ -n "$live" ]; then
+      ledger "$(basename "$t" .md)" router task-replaced "$live -> $role $tid"
+    fi
     fm_set "$t" task_ids "$(fm_get "$t" task_ids)$role=$tid;"
     ledger "$(basename "$t" .md)" "$role" dispatched "$tid"
     write_state
@@ -552,6 +570,23 @@ T-2 stage=queued issue= attempts=0
     [ "$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)" = "$n0" ] \
       || { echo "self-test FAILED: a refused --base still filed a ticket" >&2; exit 1; }
     okd "a base keeps its revision syntax, and a ref it cannot carry is refused rather than rewritten"
+    # The recovery path `new` prints must refuse what `new` refuses: `set <T> base`
+    # reached fm_set unvalidated and stored metacharacters verbatim with exit 0.
+    bf="$(tk new baseset --request 'set a base' --scope 'src/' --authority explicit 2>&1)"
+    bsid="$(basename "$bf" .md)"; bbefore="$(cksum <"$bf")"
+    n0=$(ls "$tmp/.factory/tickets"/T-*.md | wc -l) # the fixtures below count against this
+    for bad in 'main@{1}' 'a b;$(id)/x&y'; do
+      st=0; out="$(tk set "$bsid" base "$bad" 2>&1)" || st=$?
+      [ "$st" = 2 ] \
+        || { echo "self-test FAILED: set base '$bad' exited $st instead of refusing it: $out" >&2; exit 1; }
+      case "$out" in *base*) ;; *) echo "self-test FAILED: the set refusal does not name the field: $out" >&2; exit 1 ;; esac
+    done
+    [ "$(cksum <"$bf")" = "$bbefore" ] \
+      || { echo "self-test FAILED: a refused set base wrote to the ticket" >&2; exit 1; }
+    st=0; tk set "$bsid" base 'HEAD~1' >/dev/null 2>&1 || st=$?
+    [ "$st" = 0 ] && [ "$(tk get "$bsid" base)" = 'HEAD~1' ] \
+      || { echo "self-test FAILED: set base refused a legal ref (exit $st): $(tk get "$bsid" base)" >&2; exit 1; }
+    okd "set is refused the same base new is, and a legal ref still stores"
     # A flag with nothing after it aborted with bash's own `unbound variable` and
     # exit 1 on all five arms (measured at 75c13cb), which reads like a crash. An
     # empty `--base` is the same mistake and must not fall through to no-base.
@@ -568,6 +603,19 @@ T-2 stage=queued issue= attempts=0
     [ "$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)" = "$n0" ] \
       || { echo "self-test FAILED: a refused new filed a ticket" >&2; exit 1; }
     okd "a flag with no value is refused by name with exit 2, and files nothing"
+    # Both directions: the two refusals must stay distinguishable.
+    st=0; out="$(tk new junkflag --request 'r' --scope 'src/' --authority explicit --bogus 2>&1)" || st=$?
+    [ "$st" = 2 ] || { echo "self-test FAILED: an unknown flag exited $st, not 2: $out" >&2; exit 1; }
+    case "$out" in
+      *unknown*) ;;
+      *) echo "self-test FAILED: an unknown flag is not named as unknown: $out" >&2; exit 1 ;;
+    esac
+    case "$out" in
+      *"needs a value"*) echo "self-test FAILED: an unknown flag is reported as a missing value: $out" >&2; exit 1 ;;
+    esac
+    [ "$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)" = "$n0" ] \
+      || { echo "self-test FAILED: an unknown flag still filed a ticket" >&2; exit 1; }
+    okd "an unknown flag is refused as unknown, not as a flag with a missing value"
     # A ticket filed with no scope is legal (event.sh files every webhook ticket
     # that way); dispatching a worker into it is not. Keys on emptiness: a
     # present-but-short `src/` was measured dispatching and must keep dispatching.
@@ -638,6 +686,20 @@ T-2 stage=queued issue= attempts=0
     case "$row" in *task-a*) ;; *) echo "self-test FAILED: the task-replaced row names no replaced id: $row" >&2; exit 1 ;; esac
     case "$row" in *task-b*) ;; *) echo "self-test FAILED: the task-replaced row names no replacement id: $row" >&2; exit 1 ;; esac
     okd "--stale <recorded id> clears it, dispatches, and the ledger names both ids"
+    # A directory named ledger.jsonl makes every append fail.
+    st=0; rf="$(tk new replacefail --request 'r' --scope 'src/' --authority explicit 2>&1)" || st=$?
+    rid="$(basename "$rf" .md)"
+    st=0; tk dispatch "$rid" builder task-p >/dev/null 2>&1 \
+      || { echo "self-test FAILED: seeding the replacement drill exited $st" >&2; exit 1; }
+    mv "$tmp/.factory/ledger.jsonl" "$tmp/.factory/ledger.saved"
+    mkdir -p "$tmp/.factory/ledger.jsonl"
+    st=0; out="$(tk dispatch "$rid" verifier task-q --stale task-p 2>&1)" || st=$?
+    rm -rf "$tmp/.factory/ledger.jsonl"
+    mv "$tmp/.factory/ledger.saved" "$tmp/.factory/ledger.jsonl"
+    [ "$st" != 0 ] || { echo "self-test FAILED: a dispatch whose ledger could not be written exited 0: $out" >&2; exit 1; }
+    [ "$(tk get "$rid" live_task)" = "verifier task-q" ] \
+      || { echo "self-test FAILED: a failed ledger left live_task at '$(tk get "$rid" live_task)'" >&2; exit 1; }
+    okd "a ledger write that fails after the replacement leaves the task it recorded, not none"
     # The two shapes the Router hit: a task that reported `completed`, and one that
     # died with no report. ticket.sh records the disposition its caller declares; it
     # never observes one, so the drill pins the declaration, not a guess.
@@ -718,6 +780,23 @@ T-2 stage=queued issue= attempts=0
     [ "$n1" = "$n0" ] \
       || { echo "self-test FAILED: a failed body write left $((n1 - n0)) truncated ticket files: $out" >&2; exit 1; }
     okd "a body write that cannot finish leaves no ticket, not a reserved id with truncated front matter"
+    # chmod's status was ignored, so a failed mode change still linked the ticket
+    # (measured: one .new.* left behind). The shim fails the mode change only.
+    mkdir -p "$tmp/shim"; printf '#!/bin/sh\nexit 1\n' >"$tmp/shim/chmod"; chmod 0755 "$tmp/shim/chmod"
+    n0=$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)
+    st=0; out="$(PATH="$tmp/shim:$PATH" bash "$tmp/.factory/scripts/ticket.sh" new cfail \
+      --request 'r' --scope 'src/' --authority explicit 2>&1)" || st=$?
+    [ "$st" != 0 ] \
+      || { echo "self-test FAILED: a failed chmod still filed a ticket and exited 0" >&2; exit 1; }
+    case "$out" in
+      *0644*) ;;
+      *) echo "self-test FAILED: a failed chmod is not reported by name: $out" >&2; exit 1 ;;
+    esac
+    [ "$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)" = "$n0" ] \
+      || { echo "self-test FAILED: a failed chmod linked the ticket into place" >&2; exit 1; }
+    [ -z "$(ls -A "$tmp/.factory/tickets" | grep '^\.new\.' || true)" ] \
+      || { echo "self-test FAILED: a failed chmod left a .new.* temp behind" >&2; exit 1; }
+    okd "a chmod that fails files no ticket, names 0644, and leaves no temp behind"
     # 8 concurrent `new` calls: no loss, no spliced body, one ledger row per id. This
     # asserts the outcome and is NOT the mechanism proof — the two drills above are,
     # because this shape was measured intermittent (2 of 12 runs) before the fix.
