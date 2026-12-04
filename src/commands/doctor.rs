@@ -905,6 +905,18 @@ fn report_snapper(
             );
             problems += 1;
         }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            // The shipped shape is a root-owned 0640 config, which the user
+            // who runs the timer cannot read. Report it and keep collecting:
+            // the disk and lock rows answer questions this row cannot.
+            record(
+                report,
+                "snapper",
+                Verdict::Blocked,
+                format!("{} is not readable (permission denied)", root.display()),
+            );
+            problems += 1;
+        }
         Err(err) => {
             return Err(Error::failed(format!(
                 "cannot read {}: {err}",
@@ -1002,7 +1014,7 @@ mod tests {
     };
     use crate::config::Config;
     use crate::error::Error;
-    use crate::report::DoctorReport;
+    use crate::report::{DoctorReport, Verdict};
     use crate::runner::{CommandOutput, FakeRunner};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -1595,6 +1607,8 @@ mod tests {
 
     #[test]
     fn a_snapper_read_error_is_an_execution_error() {
+        // A directory at the config path is a broken system, not an unprivileged
+        // reader: PermissionDenied is a blocked row (:838), anything else stays fatal.
         let dir = temp_dir();
         let config = test_config(&dir);
         fs::create_dir_all(config.snapper_config_dir.join("root")).expect("root dir");
@@ -1605,6 +1619,106 @@ mod tests {
             Err(Error::Failed(_))
         ));
 
+        fs::remove_dir_all(&dir).expect("clean temp dir");
+    }
+
+    /// A root-owned 0640 config is the shipped snapper shape: the user who runs
+    /// the timer cannot read it, which is a setup problem, not a broken disk.
+    fn unreadable_snapper_root(config: &Config) -> PathBuf {
+        fs::create_dir_all(&config.snapper_config_dir).expect("snapper dir");
+        let root = config.snapper_config_dir.join("root");
+        fs::write(
+            &root,
+            "SPACE_LIMIT = \"0.1-0.5\"\nFREE_LIMIT = \"0.1-0.5\"\n",
+        )
+        .expect("root config");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).expect("chmod root");
+        root
+    }
+
+    #[test]
+    fn an_unreadable_snapper_config_is_a_blocked_row() {
+        let dir = temp_dir();
+        let config = test_config(&dir);
+        let root = unreadable_snapper_root(&config);
+        // As root the read succeeds and this test would silently assert
+        // nothing, so the denial is what the fixture is checked for first.
+        assert_eq!(
+            fs::read_to_string(&root).unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied,
+            "the fixture must really deny the read"
+        );
+
+        let runner = FakeRunner::new();
+        runner.push_output(ok("snapper 0.10\n"));
+        runner.push_output(ok(
+            "Tue 2026-11-11 00:00:00 UTC snapper-timeline.timer\nTue 2026-11-11 00:00:00 UTC snapper-cleanup.timer\n",
+        ));
+
+        let mut report = DoctorReport::default();
+        let problems = report_snapper(&config, &runner, &mut report).expect("snapper");
+
+        assert_eq!(problems, 1, "the unreadable config is one problem");
+        let row = report
+            .checks
+            .iter()
+            .find(|check| check.id == "snapper" && check.verdict == Verdict::Blocked)
+            .expect("a blocked snapper row");
+        assert!(
+            row.detail.contains("is not readable (permission denied)"),
+            "{}",
+            row.detail
+        );
+
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o644)).expect("restore root");
+        fs::remove_dir_all(&dir).expect("clean temp dir");
+    }
+
+    #[test]
+    fn a_collection_with_an_unreadable_snapper_config_still_collects_every_row() {
+        let dir = temp_dir();
+        let config = test_config(&dir);
+        complete_setup(&config, &dir);
+        let root = unreadable_snapper_root(&config);
+
+        let runner = FakeRunner::new();
+        runner.push_output(ok("Tue 2026-11-11 00:00:00 UTC  aepm.timer\n"));
+        runner.push_output(ok("alice\n"));
+        runner.push_output(ok(&format!("{}\n", dir.join("cache").to_string_lossy())));
+        let meta = fs::metadata(dir.join("cache")).expect("cache metadata");
+        runner.push_output(ok(&format!("{}\n", meta.uid())));
+        runner.push_output(ok(&format!("{}\n", meta.gid())));
+        runner.push_output(ok("snapper 0.10\n"));
+        runner.push_output(ok(
+            "Tue 2026-11-11 00:00:00 UTC snapper-timeline.timer\nTue 2026-11-11 00:00:00 UTC snapper-cleanup.timer\n",
+        ));
+        runner.push_output(ok(""));
+        runner.push_output(ok("10737418240\n"));
+        runner.push_output(ok("10737418240\n"));
+        runner.push_output(no_running());
+
+        let mut report = DoctorReport::default();
+        let mut problems = 0;
+        let result = super::collect(&config, &runner, &mut report, &mut problems);
+
+        assert!(
+            result.is_ok(),
+            "the unreadable config must not abort: {result:?}"
+        );
+        let blocked = report
+            .checks
+            .iter()
+            .filter(|check| check.verdict == Verdict::Blocked)
+            .count();
+        assert_eq!(
+            problems as usize, blocked,
+            "the total must count every blocked row"
+        );
+        let text = render_text(&report);
+        assert!(text.contains("doctor: disk /: "), "{text}");
+        assert!(text.contains("doctor: lock:"), "{text}");
+
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o644)).expect("restore root");
         fs::remove_dir_all(&dir).expect("clean temp dir");
     }
 
@@ -1743,6 +1857,8 @@ doctor: action needed (6 problem(s))
 
     #[test]
     fn a_collection_error_keeps_the_lines_collected_before_it() {
+        // A directory at the config path is a broken system, not an unprivileged
+        // reader: PermissionDenied is a blocked row (:838), anything else stays fatal.
         // The snapper root config is a directory, so the read fails after the
         // timer, sudoers, trust, repo, cache and journald lines.
         let dir = temp_dir();
