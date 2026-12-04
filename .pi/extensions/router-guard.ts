@@ -45,7 +45,9 @@ const SHELL_META = /[;&|<>`$\n(){}!\\]/;
 const singleQuoted = (s: string) => s.replace(/'[^']*'/g, "''");
 
 // The finite set of shapes allowed in the main checkout. Default deny.
-const ALLOWED_SHAPES: { re: RegExp; what: string }[] = [
+// `judged` marks the one shape that WRITES a file the gate judges: the handler
+// records it in guard.log, so an admitted write is never a silent one.
+const ALLOWED_SHAPES: { re: RegExp; what: string; judged?: string }[] = [
   {
     re: /^git\s+(?:-C\s+\S+\s+|--no-pager\s+)*(?:status|log|show|diff|rev-parse|merge-base|ls-files|cat-file|worktree\s+list|for-each-ref|describe)\b/,
     what: "read-only git",
@@ -72,7 +74,26 @@ const ALLOWED_SHAPES: { re: RegExp; what: string }[] = [
   { re: /^command\s+-v\b/, what: "command -v" },
   { re: /^cargo\s+(?:metadata|tree)\b/, what: "cargo metadata/tree" },
   { re: /^cargo\s+fmt\b[^\n]*\s--check\b/, what: "cargo fmt --check" },
-  { re: /^bash\s+\.factory\/(?:gates\/gate\.sh|scripts\/[\w.-]+\.sh)\b/, what: "a factory script" },
+  // `.factory/scripts/*` used to be the whole rule, so any script under it was
+  // read-only by its PATH and a script that wrote a judged file was an unanalysed
+  // write. Names only now: a new script is DENIED until it is added here, in a PR.
+  { re: /^bash\s+\.factory\/gates\/gate\.sh\b/, what: "the gate" },
+  {
+    re: /^bash\s+\.factory\/scripts\/ticket\.sh\s+(?:new|get|set|bump|stage|dispatch|done|list|resume|next)\b/,
+    what: "ticket.sh bookkeeping",
+  },
+  {
+    re: /^bash\s+\.factory\/scripts\/(?:sweep|brief|setup-card|selftest|guard-self-test|event)\.sh\b/,
+    what: "a named factory script",
+  },
+  { re: /^bash\s+\.factory\/scripts\/stop\.sh\s+status\b/, what: "stop.sh status (read-only)" },
+  // The one exception, declared on purpose: pause/resume rewrite `mode:` in
+  // `.factory/config.yml`, a file the gate judges, so the handler logs the use.
+  {
+    re: /^bash\s+\.factory\/scripts\/stop\.sh\s+(?:pause|resume)\b/,
+    what: "stop.sh pause/resume — the one judged-file writer",
+    judged: ".factory/config.yml mode:",
+  },
   { re: /^bash\s+(?:\.\/)?sim\/run\.sh\b/, what: "the simulation harness" },
   { re: /^gh\s+(?:issue|pr|run|repo|api)\s+(?:list|view|diff|checks|status)\b/, what: "read-only gh" },
 ];
@@ -147,7 +168,7 @@ function isStatePath(raw: string, cwd: string): boolean {
 }
 
 /** The decision for one bash command in the main checkout. */
-function bashDecision(cmd: string): { allow: boolean; reason: string } {
+function bashDecision(cmd: string): { allow: boolean; reason: string; judged?: string } {
   const trimmed = cmd.trim();
   if (!trimmed) return { allow: true, reason: "" };
   const bare = singleQuoted(trimmed);
@@ -175,7 +196,28 @@ function bashDecision(cmd: string): { allow: boolean; reason: string } {
     }
   }
   if (GH_WRITE.test(bare)) return { allow: true, reason: "" };
-  if (ALLOWED_SHAPES.some((s) => s.re.test(bare))) return { allow: true, reason: "" };
+  const shape = ALLOWED_SHAPES.find((s) => s.re.test(bare));
+  if (shape) return { allow: true, reason: "", judged: shape.judged };
+  // A script under `.factory/scripts/` is not read-only by its path. Refuse it by
+  // name, so guard.log identifies it, and require the subcommand on stop.sh:
+  // a bare pause would rewrite the judged `mode:` key with nothing naming it.
+  const script = bare.match(/^bash\s+(\.factory\/scripts\/\S+)/);
+  if (script) {
+    if (script[1] === ".factory/scripts/stop.sh") {
+      return {
+        allow: false,
+        reason:
+          "bare `bash .factory/scripts/stop.sh` is not a named shape: write `stop.sh pause` " +
+          "or `stop.sh status`, because the pause rewrites .factory/config.yml, which the gate judges",
+      };
+    }
+    return {
+      allow: false,
+      reason:
+        `\`${script[1]}\` is not a named read-only factory script: none of its arguments is read, ` +
+        "so it is admitted only by name in .pi/extensions/router-guard.ts",
+    };
+  }
   if (/^git\b/.test(bare)) return { allow: false, reason: "it is a git write, and the Router does not commit" };
   return { allow: false, reason: "it is not in the read-only allowlist" };
 }
@@ -209,11 +251,16 @@ export default function (pi: ExtensionAPI) {
     if (isToolCallEventType("bash", event)) {
       const cmd = event.input.command ?? "";
       const d = bashDecision(cmd);
-      if (d.allow) return undefined;
+      if (d.allow) {
+        // An admitted write to a judged file is recorded, not silent.
+        if (d.judged) log(cwd, "bash", `${cmd.slice(0, 200)} -> writes ${d.judged}`);
+        return undefined;
+      }
       const reason =
         `router-guard: the Router does not run state-changing commands in the main checkout ` +
         `(${cmd.slice(0, 80)}) because ${d.reason}. Read-only commands, the gate, ` +
-        `.factory/ scripts and /tmp file writes are allowed.`;
+        `and the factory scripts NAMED in router-guard.ts are allowed; .factory/scripts/ ` +
+        `is not read-only by its path, so an unnamed script is refused here.`;
       log(cwd, "bash", cmd.slice(0, 200));
       return { block: true, reason };
     }
