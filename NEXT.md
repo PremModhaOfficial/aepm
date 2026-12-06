@@ -348,7 +348,7 @@ missing signal turns red.
 `PROGRESS.md` is the prefetch/install progress screen. This section is only the
 order of work and the acceptance gates.
 
-`docs/ANIMATION.md` is the execution model: states, readiness, parallel fronts
+`docs/10-architecture/ANIMATION.md` is the execution model: states, readiness, parallel fronts
 and replay. T2 implements its reducer; the tree is a view of that graph.
 
 Phase 7 can start before Phases 4-6 because T0 changes no pacman behaviour. It
@@ -500,7 +500,7 @@ text are unchanged. Sim 35 corrupts the repo artifact behind the paced
 transfer and proves the running row, the real failure, the frozen frontier, the
 card, no install, no state write and the one allowed escalation. T2 is closed.
 
-The nom capture study is [`docs/NOM.md`](docs/NOM.md). It measures a real
+The nom capture study is [`docs/10-architecture/NOM.md`](docs/10-architecture/NOM.md). It measures a real
 120x40 `nh home switch` run and orders the remaining T2 work: tree model,
 frontier wiring, real progress bars, layout and viewport, ANSI-16 palette,
 live loop, final receipt. The playable comparison is

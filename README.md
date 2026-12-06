@@ -329,7 +329,7 @@ head.
 - [`spec.md`](spec.md) — plain-language flow and the five ways to break an Arch box
 - [`PROGRESS.md`](PROGRESS.md) — prefetch-aware dependency tree: states, edges, tree, replay
 - [`TUI.md`](TUI.md) — terminal UI spec: screens, keys, action safety
-- [`docs/ANIMATION.md`](docs/ANIMATION.md) — DAG execution frontier: readiness, parallel fronts, replay
+- [`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md) — DAG execution frontier: readiness, parallel fronts, replay
 - [`docs/CI-ARCHITECTURE.md`](docs/CI-ARCHITECTURE.md) — what the checks cost, measured; what good looks like; the ranked changes
 - [`context.md`](context.md) — implementation notes and edge cases
 - [`sim/README.md`](sim/README.md) — simulation harness

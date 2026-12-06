@@ -17,7 +17,7 @@ Walkthrough: [`prototype/tui-walkthrough.html`](https://github.com/PremModhaOffi
 — one page for the screens, the state model and the terminal limits below. The
 Markdown file remains the contract.
 
-Execution model: [`docs/ANIMATION.md`](docs/ANIMATION.md) — the DAG frontier,
+Execution model: [`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md) — the DAG frontier,
 readiness, parallel fronts and replay.
 
 Hillclimb: [`prototype/hillclimb/RESULTS.md`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/hillclimb/RESULTS.md) —
@@ -76,7 +76,7 @@ v1 ships them.
 ```
 
 The sketch above is top-down for reading. The implemented T2a frame is the nom
-forest (see `docs/NOM.md` and `PROGRESS.md`): roots are pending packages with no
+forest (see `docs/10-architecture/NOM.md` and `PROGRESS.md`): roots are pending packages with no
 pending dependent, printed bottom-up, so each root is the last row of its own
 subtree. There is no synthetic install node; the `install N packages` total is
 header context. Siblings use nom's `┌─`/`├─`/`│` branches with the ASCII
@@ -317,7 +317,7 @@ pub enum Verdict { Ok, Warn, Blocked, Error, Skipped }
 download-cache scan; it is `NotCollected` on the CLI text path. The tree reads
 it instead of collecting its own facts.
 
-The execution model is in [`docs/ANIMATION.md`](docs/ANIMATION.md): a node moves
+The execution model is in [`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md): a node moves
 pending -> ready -> running -> done, with parallel ready fronts and joins.
 `Snapshot` supplies facts and ages; it never supplies motion.
 

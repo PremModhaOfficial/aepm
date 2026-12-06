@@ -97,5 +97,5 @@ things and no synonyms.
 
 `spec.md` for the plain-language flow, `PROGRESS.md` for the tree states,
 `TUI.md` for the screens, `docs/STATE-MACHINES.md` for the states and who owns
-precedence between them, `docs/ANIMATION.md` for the execution model, `NEXT.md`
+precedence between them, `docs/10-architecture/ANIMATION.md` for the execution model, `NEXT.md`
 for the order of work.
