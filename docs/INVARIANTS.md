@@ -28,10 +28,12 @@ through `./sim/run.sh` only.
 | 4 | [`INV-4`](#inv-4) | "1 .pacnew file(s); run sudo pacdiff" when there are 3, with no floor marker, so two config conflicts are never reviewed |
 | 5 | [`INV-5`](#inv-5) | `reboot not required` printed beside `on disk unknown`: an unreadable kernel list is collapsed into a negative verdict |
 
-Counts: **17 invariants — 11 PROVEN, 5 COUNTEREXAMPLE, 1 UNKNOWN.**
+Counts: **18 invariants — 10 PROVEN, 6 COUNTEREXAMPLE, 2 UNKNOWN.**
 
-Counterexamples, and they are the only rows needing action: `INV-1`, `INV-2`,
-`INV-3`, `INV-4`, `INV-5`, `INV-12b`. Their issue numbers are in [§Issues](#issues).
+Counterexamples, and they are the rows needing action: `INV-1`, `INV-2`, `INV-3`,
+`INV-4`, `INV-5`, `INV-12b`. The two `UNKNOWN` rows (`INV-8`, `INV-17`) need a
+measurement before they can be called either. Issue numbers are in
+[§Issues](#issues).
 
 ---
 
@@ -59,11 +61,7 @@ This is the `docs/STATE-MACHINES.md` M9 row *"the fetch recorded no names → `O
 with a warning that it cannot be told"*, reached by a path the machine table
 assumes is `None`. The machine's own honest answer exists and is bypassed.
 
-Reproduce (sim only):
-
-```sh
-./sim/run.sh /tmp/probe-m9.sh   # script inline below
-```
+Reproduce (sim only). Save this block to a file and run `./sim/run.sh <file>`:
 
 The script moves `/usr/bin/pacman` aside for a wrapper that fails only `-Qui`,
 leaves the sudoers-pinned argv intact so the download succeeds, and puts a `yay`
@@ -142,13 +140,39 @@ The screen is cleared after the attached `yay` exits and the receipt then says
 modal covering the whole frame, there is nothing above it but the receipt's own
 title. The advice is unactionable exactly when the user needs it.
 
-Reproduce: `/tmp/probe-receipt.sh` (a `yay` that answers `-Qua` with exit 1 and
-`-Syuu` with a disk-full error + exit 1), driven under a pty:
+Reproduce. A `yay` that answers `-Qua` with exit 1 and `-Syuu` with a failure,
+driven under a pty. Every variable is defined here; paste the block into a file
+and run `./sim/run.sh <file>`:
 
 ```sh
+mkdir -p /etc/aurto && printf 'maintainer\n' >/etc/aurto/trusted-users
+mkdir -p /tmp/fakebin
+cat > /tmp/fakebin/yay <<'YAY'
+#!/bin/sh
+case "$1" in
+-Qua) exit 1 ;;
+-Syuu)
+    echo "error: failed retrieving file 'simapp-2.0.0-1-x86_64.pkg.tar.zst' : No space left on device" >&2
+    echo "error: failed to commit transaction (unexpected error)" >&2
+    exit 1
+    ;;
+*) exit 0 ;;
+esac
+YAY
+chmod 755 /tmp/fakebin/yay
+
+driver=$(mktemp)
+screen=$(mktemp)
+cat >"$driver" <<'DRIVER'
+#!/bin/bash
+PATH=/tmp/fakebin:$PATH script -qec 'stty rows 40 cols 120; aepm tui' /dev/null
+DRIVER
+chmod 755 "$driver"
+
 ( sleep 1; printf 'i'; sleep 1; printf ' '; sleep 1; printf '\r'; sleep 4; printf 'q' ) \
-  | timeout 40 runuser -l installer -c "$driver"
-sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' "$screen"
+  | timeout 40 runuser -l installer -c "$driver" >"$screen" 2>&1
+
+sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' -e 's/\x1b[()][A-Za-z0-9]//g' "$screen" | tr -d '\r'
 ```
 
 Observed (`sim-logs/20261206T100252Z/probe-receipt.log`):
@@ -223,13 +247,45 @@ past depth 16, both returning `0` for that subtree. The receipt prints the resul
 as `N .pacnew file(s)` with no "at least" marker, so two real `.pacnew` files can
 vanish from the only surface that names them.
 
-Reproduce: `/tmp/probe-pacnew.sh` — one `.pacnew` under `/etc/reachable`, one at
-depth 18 under `/etc/d1/…/d18`, one in a mode-`000` `/etc/unreadable`, then a
-successful install:
+Reproduce. One `.pacnew` reachable, one at depth 18, one in a mode-`000`
+directory, then a successful install through the gate. Paste into a file and run
+`./sim/run.sh <file>`; every variable is defined here:
 
 ```sh
-find /etc -name '*.pacnew' | wc -l          # 3
-# … drive the TUI install gate to a yay that exits 0 …
+mkdir -p /etc/aurto && printf 'maintainer\n' >/etc/aurto/trusted-users
+mkdir -p /etc/reachable /etc/unreadable
+: >/etc/reachable/counted.conf.pacnew
+deep=/etc; for i in $(seq 1 18); do deep="$deep/d$i"; done
+mkdir -p "$deep"; : >"$deep/beyond-the-cap.conf.pacnew"
+: >/etc/unreadable/hidden.conf.pacnew
+chmod 000 /etc/unreadable
+
+echo "total .pacnew: $(find /etc -name '*.pacnew' 2>/dev/null | wc -l)"   # 3
+
+mkdir -p /tmp/fakebin
+cat > /tmp/fakebin/yay <<'YAY'
+#!/bin/sh
+case "$1" in
+-Qua) exit 1 ;;
+-Syuu) echo "fake yay: reported success"; exit 0 ;;
+*) exit 0 ;;
+esac
+YAY
+chmod 755 /tmp/fakebin/yay
+
+driver=$(mktemp); screen=$(mktemp)
+cat >"$driver" <<'DRIVER'
+#!/bin/bash
+PATH=/tmp/fakebin:$PATH script -qec 'stty rows 40 cols 120; aepm tui' /dev/null
+DRIVER
+chmod 755 "$driver"
+
+( sleep 1; printf 'i'; sleep 1; printf ' '; sleep 1; printf '\r'; sleep 4; printf 'q' ) \
+  | timeout 40 runuser -l installer -c "$driver" >"$screen" 2>&1
+
+sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' -e 's/\x1b[()][A-Za-z0-9]//g' "$screen" | tr -d '\r' \
+  | grep -oE "pacdiff   [^│]{0,80}"
+chmod 755 /etc/unreadable
 ```
 
 Observed (`sim-logs/20261206T100826Z/probe-pacnew.log`):
@@ -262,16 +318,46 @@ false when the list is empty), `src/post_install.rs:86` (unreadable
 `src/tui/render.rs:574-585` and `:605-618`.
 
 **Verdict: `COUNTEREXAMPLE`.** The invariant is violated by construction and
-observed on one frame that states both halves:
+observed on one frame that states both halves. Reproduce: in the sim image
+`/usr/lib/modules` does not exist, which is the `Vec::new()` branch, so any
+received install shows it. Paste into a file and run `./sim/run.sh <file>`:
+
+```sh
+mkdir -p /etc/aurto && printf 'maintainer\n' >/etc/aurto/trusted-users
+mkdir -p /tmp/fakebin
+cat > /tmp/fakebin/yay <<'YAY'
+#!/bin/sh
+case "$1" in
+-Qua) exit 1 ;;
+-Syuu) echo "fake yay: ok"; exit 0 ;;
+*) exit 0 ;;
+esac
+YAY
+chmod 755 /tmp/fakebin/yay
+
+driver=$(mktemp); screen=$(mktemp)
+cat >"$driver" <<'DRIVER'
+#!/bin/bash
+PATH=/tmp/fakebin:$PATH script -qec 'stty rows 40 cols 120; aepm tui' /dev/null
+DRIVER
+chmod 755 "$driver"
+ls -A /usr/lib/modules 2>&1 | head -2   # absent: the Vec::new() branch
+
+( sleep 1; printf 'i'; sleep 1; printf ' '; sleep 1; printf '\r'; sleep 4; printf 'q' ) \
+  | timeout 40 runuser -l installer -c "$driver" >"$screen" 2>&1
+
+sed -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' -e 's/\x1b[()][A-Za-z0-9]//g' "$screen" | tr -d '\r' \
+  | grep -oE "(reboot|kernel)    [^│]{0,60}"
+```
+
+Observed, one frame, both lines
+(`sim-logs/20261206T100752Z/probe-unknown-zero.log` and
+`…T100826Z/probe-pacnew.log`):
 
 ```
 –  kernel    running 7.3.6-zen1-2-zen · on disk unknown
 –  reboot    not required
 ```
-
-(`sim-logs/20261206T100752Z/probe-unknown-zero.log` and
-`…T100826Z/probe-pacnew.log`; in the sim image `/usr/lib/modules` does not exist,
-which is exactly the `Vec::new()` branch.)
 
 Wrong result: the frame already knows it could not read the kernel list — it says
 so one line earlier — and then converts that unknown into the negative verdict
@@ -339,17 +425,25 @@ Unit half: `the_space_floor_raises_to_the_snapshot_floor_and_doubles_the_downloa
 ## INV-8 — `resolve_cache_dir` names the cache pacman writes into
 
 **Statement.**
-`∀ c. pacman writes an artifact into `cache(c)` → `resolve_cache_dir(c) = cache(c)`.
+`∀ c. pacman writes an artifact into cache(c) → resolve_cache_dir(c) = cache(c)`.
 
 **Relied on at.** `src/util.rs:45-57` takes the **first non-empty line** of
 `pacman-conf --config <conf> CacheDir`; `src/commands/fetch.rs:155` gates on it and
 `src/progress.rs:202` reads artifacts from it.
 
-**Verdict: `PROVEN`** — and it needed a measurement, not a reading, because
-`CacheDir` is repeatable in `pacman.conf` and there is a fixture that repeats it.
+**Verdict: `UNKNOWN`.** Issue
+[#208](https://github.com/PremModhaOfficial/aepm/issues/208).
 
-Measured with two `CacheDir` lines (`/var/cache/pacman/pkg/` then
-`/srv/extra-cache/`), a real `pacman -Syuw`, and a real `aepm fetch`:
+The property holds as measured, and no test holds it. `CacheDir` is repeatable in
+`pacman.conf`, `sysupgrade` is new, and the code picks the first line — but
+`sim/fixtures/pacman-multi-cache.conf` is referenced by no scenario
+(`rg -n "multi-cache" .` matches the fixture only), so changing
+`find(|line| !line.is_empty())` to `last()` would fail nothing. A verdict that no
+test defends is `UNKNOWN` by this document's own rule, so it is not `PROVEN`.
+
+The measurement that was taken, with two `CacheDir` lines
+(`/var/cache/pacman/pkg/` then `/srv/extra-cache/`), a real `pacman -Syuw`, and a
+real `aepm fetch`:
 
 ```
 --- pacman-conf CacheDir ---
@@ -360,16 +454,17 @@ Measured with two `CacheDir` lines (`/var/cache/pacman/pkg/` then
 NOT in second CacheDir
 ```
 
-(`sim-logs/20261206T095719Z/probe-multi-cache.log`.) pacman writes to the first
-entry, which is the entry the code picks, so the split is benign — but the fixture
-`sim/fixtures/pacman-multi-cache.conf` is *not referenced by any scenario*
-(`rg -n "multi-cache" .` returns nothing outside the fixture), so nothing
-mechanically holds this.
+pacman writes to the first entry, which is the entry the code picks, so the split
+is benign today.
 
-**Fails-if-broken:** `sim/25-check-missing-cache-dir.sh` and
+**Measurement that would settle it:** a scenario under `sim/scenarios/` that
+installs the multi-`CacheDir` conf, runs `fetch`, and asserts the artifact exists
+in the directory `resolve_cache_dir` named — plus the same scenario failing after
+`find` is swapped for `last()`. That is exactly what #208 asks for.
+
+**Nearest existing coverage:** `sim/25-check-missing-cache-dir.sh` and
 `sim/28-doctor-symlinked-cache.sh` cover a moved and a symlinked `CacheDir`, not a
-repeated one. The verdict rests on the measurement above, not on a test that
-would fail if `find(|line| !line.is_empty())` became `last()`.
+repeated one.
 
 ---
 
@@ -525,26 +620,64 @@ guarantee from `state.save` and is not confused with it anywhere.
 `the_log_sanitizes_child_output_and_names_an_empty_log` (`:4984`) asserts
 `!frame.contains('\x1b')` through the log's untrusted path.
 
-Implicit half, `UNKNOWN`-adjacent and worth one sentence: `cell_text(.., width,
-..)` is relied on never to return text wider than `width`, and that is false for
-a lone emoji presentation sequence:
+---
+
+## INV-17 — `cell_text` never exceeds the width budget it is given
+
+**Statement.**
+`∀ s, max. display_width(cell_text(s, max, ascii)) ≤ max`.
+
+**Relied on at.** `src/tui/sanitize.rs:78` (`truncate_width`) budgets by summing
+`UnicodeWidthChar::width` per char, while `src/tui/sanitize.rs:73`
+(`display_width`) measures the result with `UnicodeWidthStr::width`. The two
+disagree on an emoji presentation sequence, so a cluster that measures 2 as a
+string measures 1+1 per char and slips past the budget. `cell_text` is the single
+gate every drawn span goes through (`src/tui/render.rs`, 46 call sites).
+
+**Verdict: `UNKNOWN`.** Issue
+[#206](https://github.com/PremModhaOfficial/aepm/issues/206). The overrun was
+measured; its user impact was not, which is why this is `UNKNOWN` and not a
+`COUNTEREXAMPLE`.
+
+Measured over `max` in `0..12` and a fixed corpus:
 
 ```
-OVERFLOW max= 1 ascii=false input="❤\u{fe0f}" got="❤\u{fe0f}" width=2
+OVERFLOW max= 1 ascii=false input="\u{2764}\u{fe0f}" got="\u{2764}\u{fe0f}" width=2
+overflows=1
 ```
 
-Reproduce: a `cargo run --example` over `aepm::tui::sanitize::cell_text` with
-`max` in `0..12` and a fixed corpus (`/tmp/probe-cell-width.sh`; the scratch
-`examples/` directory was removed after the run). `truncate_width`
-(`src/tui/sanitize.rs:78`) measures the *string* total with
-`UnicodeWidthChar::width` summed per char, but `display_width` (`:73`) measures
-with `UnicodeWidthStr::width`, and the two disagree on variation selectors, so a
-cluster that measures 2 as a string measures 1+1 as chars and slips past the
-budget. Not filed as its own issue: `INV-16`'s verdict stands, and this is a
-one-cell overrun reachable only from a package name or child-output line that
-contains an emoji sequence, which `cell_text` then pads assuming it used less
-than it did. Measurement that would settle the user impact: a pty scenario that
-prints an emoji-bearing package name and asserts the frame's line widths.
+Reproduce:
+
+```sh
+mkdir -p examples
+cat > examples/inv_cell_width.rs <<'EOF'
+fn main() {
+    let inputs = ["\u{202e}abc", "a\u{0}b", "\u{1b}[31mred", "界界界", "caf\u{e9}",
+                  "ab\u{301}", "\u{1F1FA}\u{1F1F8}", "\u{2764}\u{fe0f}", "a\tb"];
+    let mut over = 0usize;
+    for max in 0usize..12 {
+        for input in inputs {
+            for ascii in [false, true] {
+                let got = aepm::tui::sanitize::cell_text(input, max, ascii);
+                let w = aepm::tui::sanitize::display_width(&got);
+                if w > max { over += 1; println!("OVERFLOW max={max} ascii={ascii} {input:?} -> {got:?} width={w}"); }
+            }
+        }
+    }
+    println!("overflows={over}");
+}
+EOF
+CARGO_BUILD_JOBS=6 cargo run --offline --quiet --example inv_cell_width
+rm -rf examples
+```
+
+**Measurement that would settle it:** a pty scenario that renders a package name
+or a captured child-output line containing an emoji presentation sequence, then
+asserts every line's `display_width` is within the frame width. If `fit`/`fit_right`
+(`src/tui/render.rs:2358-2368`) absorb the extra cell because they pad with
+`width.saturating_sub(used)` and `used` is also `display_width`, nothing overflows
+visibly and this is a latent inconsistency; if a raw `cell_text` result is placed
+without a pad, one cell is stolen from the neighbouring column.
 
 ---
 
@@ -578,18 +711,23 @@ Filed on `PremModhaOfficial/aepm`, one per row, each naming its `INV-id`. The
 | `INV-4` | COUNTEREXAMPLE | [#203](https://github.com/PremModhaOfficial/aepm/issues/203) |
 | `INV-5` | COUNTEREXAMPLE | [#204](https://github.com/PremModhaOfficial/aepm/issues/204) |
 | `INV-12b` | COUNTEREXAMPLE | [#205](https://github.com/PremModhaOfficial/aepm/issues/205) |
-| `INV-8` | PROVEN | none (needs the repeated-`CacheDir` scenario; no user-visible break observed) |
-| `INV-16`'s width note | UNKNOWN | [#206](https://github.com/PremModhaOfficial/aepm/issues/206) |
+| `INV-8` | UNKNOWN | [#208](https://github.com/PremModhaOfficial/aepm/issues/208) |
+| `INV-17` | UNKNOWN | [#206](https://github.com/PremModhaOfficial/aepm/issues/206) |
 
 ## Commands run
 
-| what | command | exit |
-|---|---|---|
-| unit suite | `CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=4 cargo test --offline` | 0 (404 passed, 2 ignored) |
-| floor agreement | `./sim/run.sh sim/scenarios/38-… sim/scenarios/48-…` | 0 |
-| repeated `CacheDir` | `./sim/run.sh /tmp/probe-multi-cache.sh` | 0 |
-| partial upgrade via a failed `-Qui` | `./sim/run.sh /tmp/probe-m9.sh` | 0 |
-| failure receipt advice | `./sim/run.sh /tmp/probe-receipt.sh` | 0 |
-| receipt on an unreadable kernel list | `./sim/run.sh /tmp/probe-unknown-zero.sh` | 0 |
-| pacnew count vs disk | `./sim/run.sh /tmp/probe-pacnew.sh` | 0 |
-| cell width | `cargo run --offline --example inv_cell_width` | 0 (`overflows=1`) |
+Every row is re-runnable from the repository at this head. A row whose script is
+"inline in §INV-n" is the block printed in that section; save it and pass the path
+to `./sim/run.sh`. The three that were first run as `/tmp/*.sh` are inlined in
+their own sections for exactly that reason.
+
+| what | command | exit | script |
+|---|---|---|---|
+| unit suite | `CARGO_BUILD_JOBS=6 RUST_TEST_THREADS=4 cargo test --offline` | 0 (404 passed, 2 ignored) | — |
+| floor agreement | `./sim/run.sh sim/scenarios/38-… sim/scenarios/48-…` | 0 | in-repo |
+| repeated `CacheDir` | `./sim/run.sh <multi-cache probe>` | 0 | inline in §INV-8 |
+| partial upgrade via a failed `-Qui` | `./sim/run.sh <m9 probe>` | 0 | inline in §INV-1 |
+| failure receipt advice | `./sim/run.sh <receipt probe>` | 0 | inline in §INV-2 |
+| receipt on an unreadable kernel list | `./sim/run.sh <kernel probe>` | 0 | inline in §INV-5 |
+| pacnew count vs disk | `./sim/run.sh <pacnew probe>` | 0 | inline in §INV-4 |
+| cell width | `cargo run --offline --example inv_cell_width` | 0 (`overflows=1`) | inline in §INV-17 |
