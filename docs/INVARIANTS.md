@@ -28,12 +28,12 @@ through `./sim/run.sh` only.
 | 4 | [`INV-4`](#inv-4) | "1 .pacnew file(s); run sudo pacdiff" when there are 3, with no floor marker, so two config conflicts are never reviewed |
 | 5 | [`INV-5`](#inv-5) | `reboot not required` printed beside `on disk unknown`: an unreadable kernel list is collapsed into a negative verdict |
 
-Counts: **18 invariants — 10 PROVEN, 6 COUNTEREXAMPLE, 2 UNKNOWN.**
+Counts: **18 invariants — 9 PROVEN, 6 COUNTEREXAMPLE, 3 UNKNOWN.**
 
 Counterexamples, and they are the rows needing action: `INV-1`, `INV-2`, `INV-3`,
-`INV-4`, `INV-5`, `INV-12b`. The two `UNKNOWN` rows (`INV-8`, `INV-17`) need a
-measurement before they can be called either. Issue numbers are in
-[§Issues](#issues).
+`INV-4`, `INV-5`, `INV-12b`. The three `UNKNOWN` rows (`INV-8`, `INV-13`,
+`INV-17`) need a measurement or a type change before they can be called either.
+Issue numbers are in [§Issues](#issues).
 
 ---
 
@@ -441,9 +441,33 @@ The property holds as measured, and no test holds it. `CacheDir` is repeatable i
 `find(|line| !line.is_empty())` to `last()` would fail nothing. A verdict that no
 test defends is `UNKNOWN` by this document's own rule, so it is not `PROVEN`.
 
-The measurement that was taken, with two `CacheDir` lines
-(`/var/cache/pacman/pkg/` then `/srv/extra-cache/`), a real `pacman -Syuw`, and a
-real `aepm fetch`:
+The measurement that was taken. Save this block to a file and run
+`./sim/run.sh <file>`; it repeats `CacheDir` in a copy of the fixture, writes the
+artifact with a real pacman, and asks `aepm fetch` which directory it picked:
+
+```sh
+conf=/usr/local/lib/sim/fixtures/pacman-multi-cache.conf
+echo "--- pacman-conf CacheDir ---"
+pacman-conf --config "$conf" CacheDir
+
+mkdir -p /srv/extra-cache
+cp "$conf" /etc/pacman-multi.conf
+printf '\n[sim]\nSigLevel = Never\nServer = file:///srv/simrepo\n' >> /etc/pacman-multi.conf
+
+rm -f /var/cache/pacman/pkg/simapp-2.0.0* /srv/extra-cache/simapp-2.0.0*
+echo "--- real -Syuw against the multi-cache conf ---"
+pacman -Syuw --noconfirm --config /etc/pacman-multi.conf 2>&1 | tail -6
+
+echo "--- where did the artifact land? ---"
+ls -1 /var/cache/pacman/pkg/simapp-2.0.0* 2>/dev/null || echo "NOT in first CacheDir"
+ls -1 /srv/extra-cache/simapp-2.0.0* 2>/dev/null || echo "NOT in second CacheDir"
+
+echo "--- which dir does aepm's gate name? ---"
+AEPM_PACMAN_CONF=/etc/pacman-multi.conf runuser -l builder -c \
+  'AEPM_PACMAN_CONF=/etc/pacman-multi.conf aepm fetch' 2>&1 | head -6
+```
+
+Observed (`sim-logs/20261206T095719Z/probe-multi-cache.log`):
 
 ```
 --- pacman-conf CacheDir ---
@@ -507,9 +531,19 @@ that specific line rests on `sim/26` (sudo shape) alone.
 **Statement.**
 `∀ t. session(t) = Running → install(t)` is refused.
 
-**Verdict: `PROVEN`, explicit.** `docs/STATE-MACHINES.md` M1 invariants row
-("an attached install never runs concurrently with a fetch"), enforced by `i`
-refusing while running and the gate's `Enter` re-checking.
+**Relied on at.** `src/tui/mod.rs` arms `Enter` only when
+`!open.preflight.blocked()`; during a live session the gate reports blocked, so
+the armed path is unreachable and `install::run_with_status` is never called.
+
+**Verdict: `PROVEN`.** Fails-if-broken: `sim/scenarios/34-tui-live-fetch.sh:77-83`
+drives a real fetch under a pty and asserts the attest key is **absent** from the
+frame (`assert_false "the install gate is refused during a fetch"`) and that the
+refused install names its reason (`assert_contains "$clean" "blocked"`). If a live
+session stopped blocking the install gate, `space attest` would appear in that
+frame and the assertion would fail.
+
+Cross-reference: `docs/STATE-MACHINES.md` M1 invariants row owns the rule; the sim
+assertion above is the test the anchors do not name.
 
 ---
 
@@ -561,14 +595,33 @@ equality would fail against correct code.
 
 ---
 
-## INV-13 — `LockState` observation never decides anything
+## INV-13 — a `LockState` observation never decides anything
 
 **Statement.**
-`∀ o. observe_lock(o) → ¬refuse(o)` (the probe's report value is never the refusal).
+`∀ o. observe_lock(o) → ¬refuse(o)` — the report value is never the refusal.
 
-**Verdict: `PROVEN`, explicit.** `docs/STATE-MACHINES.md` M4 ("`LockState` is
-observation only and decides nothing"), anchors at `src/lock.rs:17/:42` and
-`src/commands/check.rs:549`.
+**Relied on at.** `src/commands/check.rs:549` (`collect_lock`) builds the
+`LockState` the report renders; the refusal is `lock::check` (`src/lock.rs:17`),
+which runs `pgrep` and re-derives the answer itself.
+
+**Verdict: `UNKNOWN`.** No test fails if a consumer starts branching on
+`LockState`. `a_held_lock_exits_one_and_is_not_deleted` and
+`check_blocks_exactly_where_fetch_blocks` both assert the *gate* refuses; neither
+asserts that the report path could not have decided, because "no consumer branches
+on this value" is a property of the absence of code, and absence is what no test
+can pin.
+
+The structure is currently right: `LockState` is data, `lock::check` is the gate,
+and `doctor`'s `report_lock` gives its own verdict. That is why this is `UNKNOWN`
+rather than `COUNTEREXAMPLE` — the property holds by inspection, not by test.
+
+**Measurement that would settle it:** a type split, not a test. Make
+`LockState` non-`Clone`-into-the-gate by construction — for example, have
+`lock::check` take a `&LockRefusal` that only it can build — so a consumer
+*can* not branch on the report. Then the compiler enforces it and the verdict
+becomes `PROVEN` with no test needed. Cross-reference:
+`docs/STATE-MACHINES.md` M4 states the rule; this row records that nothing
+enforces it.
 
 ---
 
@@ -668,8 +721,12 @@ fn main() {
 }
 EOF
 CARGO_BUILD_JOBS=6 cargo run --offline --quiet --example inv_cell_width
-rm -rf examples
+rm -f examples/inv_cell_width.rs
+rmdir examples 2>/dev/null || true
 ```
+
+`rmdir` only removes `examples/` if this block left it empty, so a checkout that
+already had an `examples/` directory keeps every file in it.
 
 **Measurement that would settle it:** a pty scenario that renders a package name
 or a captured child-output line containing an emoji presentation sequence, then
@@ -712,6 +769,7 @@ Filed on `PremModhaOfficial/aepm`, one per row, each naming its `INV-id`. The
 | `INV-5` | COUNTEREXAMPLE | [#204](https://github.com/PremModhaOfficial/aepm/issues/204) |
 | `INV-12b` | COUNTEREXAMPLE | [#205](https://github.com/PremModhaOfficial/aepm/issues/205) |
 | `INV-8` | UNKNOWN | [#208](https://github.com/PremModhaOfficial/aepm/issues/208) |
+| `INV-13` | UNKNOWN | none: the fix is a type, recorded in §INV-13 |
 | `INV-17` | UNKNOWN | [#206](https://github.com/PremModhaOfficial/aepm/issues/206) |
 
 ## Commands run
