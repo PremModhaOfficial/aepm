@@ -32,6 +32,6 @@ Do NOT load: the architecture shelf, `docs/research/`, or `docs/STATE-MACHINES.m
 The contract is checked where it bites: the pinned gate
 (`.factory/gates/gate.sh all --sha <head> --ticket-file <ticket>`) enforces
 `FACTORY.md`'s scope and caps on every run, and `bash scripts/gate-review-selfcheck.sh`
-holds the review surface `AGENTS.md` describes. `FACTORY.md` itself is not
+holds the review surface `docs/30-rules/RULES.md` describes. `FACTORY.md` itself is not
 checked for prose; its claims are enforced through the gate rather than compared
 to a document.

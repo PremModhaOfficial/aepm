@@ -9,13 +9,24 @@ the job, then the file that holds the detail. Read the one that matches.
 | picking up mid-work | [`HANDOFF.md`](HANDOFF.md), [`docs/00-status.md`](docs/00-status.md) — where things stand |
 | asking what "done" means here | [`docs/30-rules/RULES.md`](docs/30-rules/RULES.md) — definition of done, non-interactive rules, claims, honesty, proof |
 | touching the review surface or the factory | [`docs/30-rules/RULES.md`](docs/30-rules/RULES.md), [`docs/20-factory/FACTORY.md`](docs/20-factory/FACTORY.md) |
-| looking for a file | the `Layout` table below |
+| looking for a file | [`docs/CONTEXT.md`](docs/CONTEXT.md) — where each path lives |
+
+## Agent non-interactive rules
+
+1. Source `scripts/agent-env.sh` before any command that could open an editor or pager.
+2. Close stdin: `command </dev/null`; put `timeout 600` on anything that can block.
+3. A report that contradicts the proof is a failed report, not a partial pass.
+
+## Proof
+
+Evidence older than the current HEAD is not proof: re-run it, or say it is stale.
+`scripts/proof.sh` is the anchor; a number names its source, or is not a number.
 
 ## Hard safety rules
 
 1. Never run `pacman`, `yay`, `makepkg`, `aurto`, `paccache`, `pacdiff`, or
    `systemctl enable/start/restart` against the development host. The dev
-   machine is not a test machine.
+   machine is not a test machine. Nothing runs as root.
 2. Exercise runtime behaviour only through `./sim/run.sh`: a disposable Arch
    container, `--network none`, local pacman repo, fake `yay`.
 3. Never install a sudoers rule, timer, or service on the host while developing.
@@ -40,21 +51,3 @@ there is no merge bypass; the only override is editing the `main` ruleset or
 protection. Every trigger, command, bound and measurement is in
 [`.github/PR-AGENT.md`](.github/PR-AGENT.md); the long form is
 [`docs/30-rules/RULES.md`](docs/30-rules/RULES.md).
-
-## Layout
-
-| Path | Role |
-|---|---|
-| `spec.md` | User-facing, plain-language flow and failure modes |
-| `NEXT.md` | Working plan: decisions, phases, acceptance criteria |
-| `PROGRESS.md` / `TUI.md` | Prefetch-aware dependency tree; terminal UI spec |
-| `GLOSSARY.md` / `context.md` | The words this project uses; implementation notes and edge cases |
-| `docs/CONTEXT.md` | Router over the `docs/` shelves: which shelf answers which question |
-| `docs/30-rules/RULES.md` | The repo's rule book: done, non-interactive, claims, honesty, proof, review, factory |
-| `docs/10-architecture/` | The execution frontier (`ANIMATION.md`) and the nom capture study (`NOM.md`) |
-| `docs/20-factory/` | The run contract (`FACTORY.md`) and past runs (`runs/`) |
-| `docs/STATE-MACHINES.md`, `docs/CI-ARCHITECTURE.md` | Machines the code keeps implicit; what the checks cost |
-| `src/` | The crate: `main.rs` is the CLI surface, `tui/` the terminal UI |
-| `sim/` / `ci.sh` | Arch simulation harness; local mirror of the GitHub checks |
-| `.github/PR-AGENT.md` | Review decisions and measurements |
-| `.factory/` | The software factory: read `.factory/README.md` before changing it |
