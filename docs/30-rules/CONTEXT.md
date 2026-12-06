@@ -30,5 +30,15 @@ The rules that can be machine-checked are checked where they bite, from the
 root: `./ci.sh`, `bash scripts/check-review-gate.sh`,
 `bash scripts/gate-review-selfcheck.sh`. The prose rules are checked by a
 reviewer reading the diff. That the text here equals the text that was in
-`AGENTS.md` is a one-command proof at the move's commit:
-`git show HEAD~:AGENTS.md | sed -n '/^## Definition of done/,/^## Layout/p' | diff - <(sed -n '/^## Definition of done/,$p' docs/30-rules/RULES.md)`
+`AGENTS.md` at base `9c42529` is one command, bounded to the moved section:
+
+```
+diff <(git show 9c42529:AGENTS.md \
+       | sed -n '/^## Definition of done/,/^## Agent review surface/p' | head -n -1) \
+     <(sed -n '/^## Definition of done/,/^## Agent review surface/p' \
+       docs/30-rules/RULES.md | head -n -1)
+```
+
+It prints nothing when the move is verbatim and exits 0; changing one word
+inside the range makes it exit 1 and name the line. The bound stops at the next
+heading in both files, so `## Factory` and `## Layout` cannot be compared in.

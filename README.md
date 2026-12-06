@@ -290,7 +290,7 @@ head.
   <https://commandcode.ai/docs/studio#api-keys> and run
   `gh secret set COMMAND_CODE_API_KEY`.
 - Commands: `/describe`, `/review`, `/improve` (manual), `/ask <question>`.
-- Agent contract: [`AGENTS.md`](AGENTS.md) → "Agent review surface".
+- Agent contract: [`docs/30-rules/RULES.md`](docs/30-rules/RULES.md) → "Agent review surface".
 - Agent state: `scripts/review-state.sh [<pr>]`; add `--findings` for the list.
 - The `Review Gate` check is evaluated after every review run, the only trigger
   that cannot be forged. It reads the review only: CI and `Sim` stay the
