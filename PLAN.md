@@ -10,7 +10,7 @@ Turn the one-shot `nh home switch . --update` capture into four artifacts:
 1. a validated, replayable record of what nom actually drew;
 2. an evidence-backed description of nom's visual grammar and animation;
 3. a side-by-side visual against the current `aepm` prefetch frame;
-4. `docs/NOM.md` with an ordered, measured T2 adoption plan.
+4. `docs/10-architecture/NOM.md` with an ordered, measured T2 adoption plan.
 
 The raw capture stays out of git and out of context. Every claim ships with a
 frame number, a timestamp, an ANSI count, or a code path.
@@ -25,7 +25,7 @@ frame number, a timestamp, an ANSI count, or a code path.
 | Color frames | `color_frames.json` | 32 colorized key frames, 112.5 s to 161.24 s. |
 | Current frame | `tests/golden/tui-prefetch-120x40.txt` | Right side of the comparison. |
 | Current renderer | `src/tui/render.rs`, `src/tui/mod.rs` | Gap table and code citations. |
-| Specs | `PROGRESS.md`, `docs/ANIMATION.md`, `TUI.md`, `NEXT.md` | Adoption order and constraints. |
+| Specs | `PROGRESS.md`, `docs/10-architecture/ANIMATION.md`, `TUI.md`, `NEXT.md` | Adoption order and constraints. |
 
 ## Measured baseline (verified in this pass)
 
@@ -143,7 +143,7 @@ Build `prototype/nom-study.html`:
 **Check:** `html_preview` accepts the file, `preview_open` loads it, and
 `preview_snapshot` returns a legible PNG. No shell browser if the T3 tools work.
 
-### P4. `docs/NOM.md`
+### P4. `docs/10-architecture/NOM.md`
 
 Sections: measured, inferred, not adopted, and an ordered T2 adoption plan:
 tree model, frontier wiring, real progress bars, nom-style layout and viewport,

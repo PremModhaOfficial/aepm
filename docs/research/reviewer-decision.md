@@ -557,7 +557,7 @@ it exists, each one a required-check or gate dependency:
 - `.github/workflows/review-gate.yml` — writes the verdict onto the PR head (`:143-149`); required check.
 - `.pr_agent.toml` — the blocking rules that carry the pacman invariants (`.pr_agent.toml:84-104`) into every review.
 - `.github/PR-AGENT.md` — the decision record the gate's bounds are stated in (D29, D32-D37).
-- The `AGENTS.md` "Agent review surface" section — the contract other sessions read.
+- The `docs/30-rules/RULES.md` "Agent review surface" section — the contract other sessions read.
 - Cost telemetry (`output_run_details`, `.pr_agent.toml:52`) — the only source of the numbers in Part 3.3.
 - Gates that would red: `scripts/check-pr-agent-state-block.sh` (extracts the block step from the workflow), `scripts/check-review-gate.sh`, `scripts/gate-review-selfcheck.sh`.
 
