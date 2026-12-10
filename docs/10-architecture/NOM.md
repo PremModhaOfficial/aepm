@@ -1,8 +1,8 @@
 # NOM.md: the nom capture study
 
 Status: study. Written 2026-11-09. No TUI code changes in this pass.
-Read with [`PROGRESS.md`](../PROGRESS.md), [`docs/ANIMATION.md`](ANIMATION.md),
-[`TUI.md`](../TUI.md) and [`NEXT.md`](../NEXT.md). `NEXT.md` wins on order.
+Read with [`PROGRESS.md`](../../PROGRESS.md), [`docs/10-architecture/ANIMATION.md`](ANIMATION.md),
+[`TUI.md`](../../TUI.md) and [`NEXT.md`](../../NEXT.md). `NEXT.md` wins on order.
 
 The visual companion is
 [`prototype/nom-study.html`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/nom-study.html),
@@ -302,7 +302,7 @@ step 1 records what changed.
   for a tree that is changing. Use 60 ms only while a task runs and a 1 s
   heartbeat for elapsed time; otherwise sleep on input.
 - **Nom's windowing sort key.** Our frontier order and failure rules are
-  defined in `docs/ANIMATION.md`; the tree must follow those, not nom's
+  defined in `docs/10-architecture/ANIMATION.md`; the tree must follow those, not nom's
   `sortKey`.
 - **nh's activation diff inside T2.** The diff belongs to the post-install
   receipt (T3). T2 is the live tree and the prefetch result.
@@ -316,7 +316,7 @@ The order matters. Each step assumes the previous one.
 Build the graph from data we already collect. `PackageView.depends` is filled
 from `pacman -Qui` (`report.rs:145`, `progress.rs:126`, `progress.rs:202`). Add
 installed-only dependency nodes so every edge has two endpoints, as
-`docs/ANIMATION.md` section 1 requires. Dedupe by node id. Mark required and
+`docs/10-architecture/ANIMATION.md` section 1 requires. Dedupe by node id. Mark required and
 display-only edges. Do not add a second update collector.
 
 Acceptance: a diamond fixture produces one row per package, one node per

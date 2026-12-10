@@ -108,6 +108,17 @@ restores the pty. A packaged build does not enable the feature.
 No mirrors, no keys, no network at scenario time. If a scenario needs another
 package, add it to `sim/make-repo.sh`, do not open the network.
 
+## Recording
+
+`scripts/record-cast.py` records a terminal session as asciicast v2 (`.cast`)
+so a CLI/TUI run can be replayed and classified as right, wrong, needed, novel,
+or not needed. Casts are review artifacts, not committed proof; `*.cast` and
+`/casts/` are gitignored. See [`docs/RECORDING.md`](../docs/RECORDING.md).
+
+```sh
+scripts/record-cast.py -o /tmp/sim-31.cast --   ./sim/run.sh sim/scenarios/31-tui-readonly.sh
+```
+
 ## Scenarios
 
 | File | Proves |
@@ -166,6 +177,7 @@ package, add it to `sim/make-repo.sh`, do not open the network.
 | `52-corrupt-cached-artifact.sh` | a prefetched artifact is corrupted in place before the install: `check` and `doctor` stay read-only, `install --yes` discards the invalid cache file, transfers the real bytes and upgrades, pacman's log records the discarded copy, and the corrupt cache never turns into an AUR rebuild or an unverified install |
 | `53-package-install.sh` | a real `makepkg` builds the AUR package offline in an AUR-style directory (PKGBUILD and `.install`, no `Cargo.toml`), with its literal `pkgver` and source tag matching the crate version; `pacman -U` installs `/usr/bin/aepm` and both units in `/usr/lib/systemd/user`, with nothing under `/etc/systemd`, and the `.install` scriptlet prints how to enable the timer instead of enabling it |
 | `55-completed-install-after-fetch.sh` | pacman's log holds a download-only fetch and, after it, the hand upgrade that finished the whole upgrade: `check` exits 0 and calls the system clean, counting no pending update and naming no partial upgrade, while writing nothing; the same log with updates still pending is the partial upgrade 44 reports |
+| `56-doctor-snapper-unreadable.sh` | a root-owned 0640 snapper config is a blocked row, not an execution error: every later row (disk, lock) still collects, the summary prints, and doctor exits 1 |
 
 41-46 are the Phase 4 chaos level from `NEXT.md`; they need the fault
 injection below. 43, 44 and 45 each drive a real fault and assert the detection

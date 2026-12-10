@@ -6,7 +6,7 @@ table here and the code disagree, one of them is wrong.
 `scripts/gate-state-machines.sh` (run by `./ci.sh`) fails when a variant listed
 here leaves the code, or when a line cited in [the anchors](#anchors) no longer
 says what the table claims. Read with [`TUI.md`](../TUI.md) for screens and
-keys, [`docs/ANIMATION.md`](ANIMATION.md) for the execution frontier,
+keys, [`docs/10-architecture/ANIMATION.md`](10-architecture/ANIMATION.md) for the execution frontier,
 [`GLOSSARY.md`](../GLOSSARY.md) for the words, and [`NEXT.md`](../NEXT.md), which
 wins on order.
 
@@ -328,7 +328,7 @@ corruption, and the report names it.
 
 The seven node states — `Pending`, `Ready`, `Running`, `Done`, `Failed`,
 `Skipped`, `Blocked` — and their transitions are owned by
-[`docs/ANIMATION.md`](ANIMATION.md) sections 2 and 3; this file does not restate
+[`docs/10-architecture/ANIMATION.md`](10-architecture/ANIMATION.md) sections 2 and 3; this file does not restate
 them. What is implicit there is that two flags sit **beside** the node states
 and can disagree with them:
 

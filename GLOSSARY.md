@@ -59,6 +59,8 @@ Test names, commit messages and issues use these words, not synonyms.
 | **receipt** | The read-only after-the-fact summary of an install. Changes nothing. |
 | **repair card** | What the TUI shows after a failed fetch: the failure, and the rows it blocked. |
 | **log ledger** | The `l` screen: the real captured lines, not a reconstruction. |
+| **cast** | An asciicast v2 terminal recording (`.cast`): header plus `[seconds, "o", data]` events. Review artifact, not committed proof. |
+| **recording** | A captured CLI/TUI terminal run for replay and review; classify behavior as right, wrong, needed, novel, or not needed/garbage. |
 
 ## Setup and safety
 
@@ -97,5 +99,5 @@ things and no synonyms.
 
 `spec.md` for the plain-language flow, `PROGRESS.md` for the tree states,
 `TUI.md` for the screens, `docs/STATE-MACHINES.md` for the states and who owns
-precedence between them, `docs/ANIMATION.md` for the execution model, `NEXT.md`
+precedence between them, `docs/10-architecture/ANIMATION.md` for the execution model, `NEXT.md`
 for the order of work.

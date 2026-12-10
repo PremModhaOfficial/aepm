@@ -1,6 +1,6 @@
 //! Pure execution-frontier reducer.
 //!
-//! The model is [`docs/ANIMATION.md`](../docs/ANIMATION.md). This module has
+//! The model is [`docs/10-architecture/ANIMATION.md`](../docs/10-architecture/ANIMATION.md). This module has
 //! no I/O and no clock: an adapter turns domain facts into observations, the
 //! reducer folds them, and the renderer reads the resulting state.
 //!
@@ -1163,7 +1163,7 @@ mod tests {
         assert_eq!(observation.evidence, "test a");
     }
 
-    // The T4 burst fixture. `docs/ANIMATION.md` budgets 66 to 100 ms per frame
+    // The T4 burst fixture. `docs/10-architecture/ANIMATION.md` budgets 66 to 100 ms per frame
     // and the reducer coalesces a queue into one frame, so a real pending set
     // has to settle inside one window. The shape is ten layers of two hundred,
     // two required dependencies each, and a start plus a finish per package.
