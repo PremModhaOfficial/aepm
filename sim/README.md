@@ -108,6 +108,17 @@ restores the pty. A packaged build does not enable the feature.
 No mirrors, no keys, no network at scenario time. If a scenario needs another
 package, add it to `sim/make-repo.sh`, do not open the network.
 
+## Recording
+
+`scripts/record-cast.py` records a terminal session as asciicast v2 (`.cast`)
+so a CLI/TUI run can be replayed and classified as right, wrong, needed, novel,
+or not needed. Casts are review artifacts, not committed proof; `*.cast` and
+`/casts/` are gitignored. See [`docs/RECORDING.md`](../docs/RECORDING.md).
+
+```sh
+scripts/record-cast.py -o /tmp/sim-31.cast --   ./sim/run.sh sim/scenarios/31-tui-readonly.sh
+```
+
 ## Scenarios
 
 | File | Proves |

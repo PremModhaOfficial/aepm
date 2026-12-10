@@ -60,6 +60,14 @@ This file is edge-case reference, not a plan.
 - Sudoers: `/etc/sudoers.d/aepm`, exact command only, no wildcards.
 - Timer: two files (service=job, timer=clock), `Persistent=true`.
 
+## Terminal recordings
+
+`scripts/record-cast.py` records a CLI or TUI run in a pty as asciicast v2
+(`.cast`). Use it to replay what the terminal actually did and classify the
+behavior as right, wrong, needed, novel, or not needed/garbage before changing
+code. Casts are review artifacts, not committed proof; `*.cast` and `/casts/`
+are gitignored. See [`docs/RECORDING.md`](RECORDING.md).
+
 ## Edge cases (web-verified)
 
 - **pacman#289**: multi-CacheDir wrong order in libalpm. Use single CacheDir.

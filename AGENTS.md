@@ -281,6 +281,7 @@ anything under `.factory/`. Two rules that hold for every actor:
 | `TUI.md` | Terminal UI spec: screens, keys, action safety |
 | `GLOSSARY.md` | The words this project uses. Test names and commits use these, not synonyms |
 | `docs/ANIMATION.md` | DAG execution frontier: readiness, parallel fronts, replay |
+| `docs/RECORDING.md` | Record CLI/TUI terminal sessions as asciicast v2; classify runs for review |
 | `docs/STATE-MACHINES.md` | Every implicit machine named: states, transitions, who owns precedence |
 | `docs/FACTORY.md` | The contract every agent run follows: slots, tasks, brakes, brief shape |
 | `docs/CI-ARCHITECTURE.md` | What the checks cost (measured), what good looks like (sourced), the ranked changes |
@@ -300,6 +301,8 @@ anything under `.factory/`. Two rules that hold for every actor:
 | `.github/PR-AGENT.md` | Review decisions and measurements |
 | `scripts/review-state.sh` | Agent-facing review state, and `--gate` |
 | `sim/scenario-map.tsv` | `src/` path → the sim scenarios that exercise it |
+| `scripts/record-cast.py` | Record a terminal session as asciicast v2 (`.cast`) for review |
+| `scripts/check-record-cast.sh` | Proves the cast recorder writes valid v2 casts and preserves exit codes |
 | `scripts/gate-scenarios.sh` | The map check and the changed-scenario list (head-pinned) |
 | `scripts/check-gate-scenarios.sh` | Pins that selection follows the PR's own head, not the base branch's drift |
 | `scripts/gate-coverage.sh` / `coverage-floor.txt` | Line-coverage gate and the measured floor |

@@ -144,4 +144,7 @@ else
   exit 1
 fi
 
+echo "=== asciicast recorder ==="
+bash scripts/check-record-cast.sh
+
 echo "OK"

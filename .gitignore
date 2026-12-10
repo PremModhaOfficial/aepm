@@ -18,3 +18,11 @@
 /.factory/gates/last-gate.json
 /.factory/tickets/
 /.factory/state.md
+
+# Terminal recordings (review artifacts, not committed)
+/casts/
+*.cast
+
+# Python bytecode from helper scripts
+__pycache__/
+*.pyc
