@@ -22,6 +22,14 @@ STATE="$FACTORY/state.md"
 LEDGER="$FACTORY/ledger.jsonl"
 mkdir -p "$TICKETS"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+# A temp that outlives its writer is a leak in the directory the next writer
+# lists: `.tmp.*`, `.new.*` and `.state.tmp.*` are names nothing reads. The two
+# writers below register theirs here, and this one trap removes it on every exit
+# path — including the SIGINT/SIGTERM bash turns into an exit. SIGKILL cannot be
+# caught, and the name it leaves is inert because no later call reuses it.
+TMPP=""
+cleanup_tmp() { [ -z "$TMPP" ] || rm -f "$TMPP"; }
+trap cleanup_tmp EXIT
 # The stages .factory/README.md:46-47 documents. config.yml carries no stage
 # list, so this is the one copy: every writer of `stage:` is checked against it.
 # `done` is here although next_action has no arm for it — it is the terminal
@@ -95,17 +103,25 @@ fm_set() {
   # 57 vs 54), and a copy killed mid-way leaves a truncated ticket. A bare
   # mktemp also honours TMPDIR, so an unreadable TMPDIR failed every write.
   tmp="$(mktemp "$TICKETS/.tmp.XXXXXX")"
+  TMPP="$tmp"
   # Through the environment, not `awk -v`: -v interprets backslash escapes, so a
   # value carrying a backslash (`docs\path`) came back as `docspath`.
-  FM_K="$k" FM_V="$v" awk '
+  if ! FM_K="$k" FM_V="$v" awk '
     BEGIN { k = ENVIRON["FM_K"]; v = ENVIRON["FM_V"] }
     NR==1 { print; next }
     !inbody && /^---$/ { if (!found) print k": "v; inbody=1; print; next }
     !inbody && $0 ~ "^"k":" { print k": "v; found=1; next }
     !inbody { print; next }
     { print }
-  ' "$f" >"$tmp"
-  mv "$tmp" "$f"
+  ' "$f" >"$tmp"; then
+    echo "could not rewrite $f; nothing was written" >&2
+    exit 1
+  fi
+  # Checked, not left to `set -e`: the trap above is what removes a temp the
+  # failed rename would otherwise leave beside the ticket, and a bare `mv` under
+  # `set -e` gave a caller no line saying which step died.
+  mv "$tmp" "$f" || { echo "could not replace $f; nothing was written" >&2; exit 1; }
+  TMPP=""
 }
 
 next_action() {
@@ -128,6 +144,7 @@ write_state() {
   local tmp
   # rename(2) in one directory, for the reason fm_set's temp gives above.
   tmp="$(mktemp "$FACTORY/.state.tmp.XXXXXX")"
+  TMPP="$tmp"
   {
     echo "# .factory/state.md — rewritten by ticket.sh on every stage change."
     echo "# Read this first after a restart, crash or compaction. Files are truth."
@@ -148,7 +165,8 @@ write_state() {
       echo "| (none) | - | - | - | - | file a ticket: ticket.sh new ... |"
     fi
   } >"$tmp"
-  mv "$tmp" "$STATE"
+  mv "$tmp" "$STATE" || { echo "could not replace $STATE; no state was written" >&2; exit 1; }
+  TMPP=""
 }
 
 cmd="${1:-}"
@@ -159,7 +177,7 @@ case "$cmd" in
     shift
     request="" scope="" authority="inferred" issue="" base=""
     while [ $# -gt 0 ]; do
-      # Every flag here takes a value, so a flag with nothing after it is the
+      # Every known flag takes a value, so one with nothing after it is the
       # caller's mistake and must say so: `$2` unset aborted under `set -u` with
       # bash's own `unbound variable` and exit 1 (measured on all five arms at
       # 75c13cb, `--base` last), which a caller cannot tell from a real failure.
@@ -418,7 +436,7 @@ case "$cmd" in
   --self-test)
     # Proves the stage writer refuses what next_action has no arm for. Runs the
     # COPY in a throwaway .factory, so no drill can touch a real ticket.
-    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    tmp="$(mktemp -d)"; trap 'cleanup_tmp; rm -rf "$tmp"' EXIT
     mkdir -p "$tmp/.factory/scripts" "$tmp/.factory/tickets"
     cp "$FACTORY/config.yml" "$tmp/.factory/config.yml"
     cp "$FACTORY/scripts/ticket.sh" "$tmp/.factory/scripts/ticket.sh"
@@ -720,6 +738,20 @@ T-2 stage=queued issue= attempts=0
       *) echo "self-test FAILED: the replacement does not say what it replaced: $fin" >&2; exit 1 ;;
     esac
     okd "both dispositions are on the record: task-finished for a report, task-replaced for a dead task"
+    # A replacement is ONE write. The two-write form cleared live_task and then set
+    # it, so a writer that died between them lost the task (measured on c8c3ed0).
+    # The ledger append is the seam: with it failing, the file must already carry
+    # the new task, and the ledger row is the only thing missing.
+    mv "$tmp/.factory/ledger.jsonl" "$tmp/.factory/ledger.hold"
+    mkdir "$tmp/.factory/ledger.jsonl"
+    st=0; out="$(tk dispatch "$did" tester task-z --stale task-d 2>&1)" || st=$?
+    rmdir "$tmp/.factory/ledger.jsonl"
+    mv "$tmp/.factory/ledger.hold" "$tmp/.factory/ledger.jsonl"
+    [ "$st" != 0 ] \
+      || { echo "self-test FAILED: a dispatch whose ledger row could not be written reported success: $out" >&2; exit 1; }
+    [ "$(tk get "$did" live_task)" = "tester task-z" ] \
+      || { echo "self-test FAILED: a failed replacement left live_task at '$(tk get "$did" live_task)', so the task was lost" >&2; exit 1; }
+    okd "a replacement is one write: the ticket carries the new task even when its ledger row cannot be written"
     st=0; tk done "$ssid" task-s >/dev/null 2>&1 || st=$?
     [ "$st" = 0 ] || { echo "self-test FAILED: done on the short-scope ticket exited $st" >&2; exit 1; }
     before="$(cksum <"$sf")"
@@ -765,6 +797,27 @@ T-2 stage=queued issue= attempts=0
     [ "$st" = 1 ] \
       || { echo "self-test FAILED: new exited $st on an id it could not see; a truncating write exits 0, so only a refusal is safe: $out" >&2; exit 1; }
     okd "an unresolvable id collision refuses and writes nothing instead of truncating"
+    # A failed `chmod 0644` was unchecked: the script exited through bash's own
+    # status, left the temp body beside the tickets and filed nothing, with no line
+    # saying which step died (c8c3ed0). The shim below is a broken chmod — the only
+    # deterministic way to fail it as this one user.
+    shim="$tmp/shim"; mkdir -p "$shim"
+    printf '#!/bin/sh\nexit 1\n' >"$shim/chmod"
+    chmod 0755 "$shim/chmod"
+    n0=$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)
+    st=0; out="$(PATH="$shim:$PATH" bash "$tmp/.factory/scripts/ticket.sh" new modefail \
+      --request 'r' --scope 'src/' --authority explicit 2>&1)" || st=$?
+    [ "$st" = 1 ] || { echo "self-test FAILED: a failed chmod exited $st, not 1: $out" >&2; exit 1; }
+    case "$out" in
+      *0644*) ;;
+      *) echo "self-test FAILED: the failed chmod is not named in a refusal: $out" >&2; exit 1 ;;
+    esac
+    [ "$(ls "$tmp/.factory/tickets"/T-*.md | wc -l)" = "$n0" ] \
+      || { echo "self-test FAILED: a failed chmod still filed a ticket" >&2; exit 1; }
+    if compgen -G "$tmp/.factory/tickets/.new.*" >/dev/null; then
+      echo "self-test FAILED: a failed chmod left its temp body in the tickets dir" >&2; exit 1
+    fi
+    okd "a failed chmod is named, files no ticket and leaves no temp body"
     # The body is written to a temp and linked into place, so a write that cannot
     # finish leaves no ticket at all. Writing `> "$file"` under noclobber left a
     # truncated ticket on EVERY retry — measured at 75c13cb as 20 files of 1024
@@ -907,6 +960,31 @@ T28
       done
       okd "nine verbs leave the $shp shape non-empty, with its key set and headings unchanged"
     done
+    # A temp that a failing write leaves behind is a leak in a directory the next
+    # writer lists. Both writers register theirs with the one EXIT trap; without it
+    # fm_set left `.tmp.XXXXXX` beside the ticket and write_state left
+    # `.state.tmp.XXXXXX` in the factory root (measured on c8c3ed0). Two failure
+    # shapes, because the two writers fail at different steps: fm_set dies in its
+    # rewrite (awk cannot read a directory as a ticket), write_state in its rename
+    # (a read-only directory refuses the move).
+    mkdir -p "$tmp/.factory/tickets/T-999.md"
+    st=0; out="$(tk set T-999 attempts 2 2>&1)" || st=$?
+    rm -rf "$tmp/.factory/tickets/T-999.md"
+    [ "$st" != 0 ] || { echo "self-test FAILED: a write that could not land reported success: $out" >&2; exit 1; }
+    if compgen -G "$tmp/.factory/tickets/.tmp.*" >/dev/null; then
+      echo "self-test FAILED: a failing fm_set left its temp in the tickets dir" >&2; exit 1
+    fi
+    rm -f "$tmp/.factory/state.md"
+    mkdir -p "$tmp/.factory/state.md"
+    chmod 0500 "$tmp/.factory/state.md"
+    st=0; out="$(tk stage T-1 building 2>&1)" || st=$?
+    chmod 0700 "$tmp/.factory/state.md"
+    rm -rf "$tmp/.factory/state.md"
+    [ "$st" != 0 ] || { echo "self-test FAILED: a state write that could not land reported success: $out" >&2; exit 1; }
+    if compgen -G "$tmp/.factory/.state.tmp.*" >/dev/null; then
+      echo "self-test FAILED: a failing write_state left its temp in the factory root" >&2; exit 1
+    fi
+    okd "a write that cannot land removes its temp in both writers instead of leaking it"
     if compgen -G "$tmp/.factory/tickets/.tmp.*" >/dev/null || compgen -G "$tmp/.factory/tickets/.new.*" >/dev/null || compgen -G "$tmp/.factory/.state.tmp.*" >/dev/null; then
       echo "self-test FAILED: a temporary file was left behind" >&2; exit 1
     fi
