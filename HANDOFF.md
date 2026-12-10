@@ -20,7 +20,7 @@ covers where things stand and the first move. Do not re-plan.
   sanitizer, and sim `31-tui-readonly.sh`. The pty checks prove a normal quit,
   Ctrl-C exit 130, a forced-panic restore, and Ctrl-Z re-entry/clear with raw
   mode restored.
-- The DAG execution model is landed in `docs/ANIMATION.md`: states, readiness,
+- The DAG execution model is landed in `docs/10-architecture/ANIMATION.md`: states, readiness,
   parallel fronts, replay, and the `.part` byte source. `TUI.md` and
   `PROGRESS.md` now point at it.
 - The pure reducer is landed in `src/frontier.rs`: readiness, blocking,
@@ -110,7 +110,7 @@ covers where things stand and the first move. Do not re-plan.
   deterministic siblings, cycle/self-edge protection, and no duplicate
   subtree. The `install N packages` total is header context, not a row. The
   frontier is not wired yet.
-- The nom capture study is landed: [`docs/NOM.md`](docs/NOM.md) measures the
+- The nom capture study is landed: [`docs/10-architecture/NOM.md`](docs/10-architecture/NOM.md) measures the
   2026-11-09 `nh home switch` run and orders the remaining T2 work. The
   playable comparison is [`prototype/nom-study.html`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/nom-study.html);
   the still is [`prototype/shots/nom-study.png`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/shots/nom-study.png).

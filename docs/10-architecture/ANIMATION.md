@@ -1,13 +1,13 @@
 # ANIMATION.md: the DAG execution frontier
 
 Status: design note. The pure frontier reducer is implemented in
-[`src/frontier.rs`](../src/frontier.rs) and the pure live view in
-[`src/tui/live.rs`](../src/tui/live.rs); the real cache observation source is
-[`src/fetch_source.rs`](../src/fetch_source.rs). T2e wires it into
-[`src/tui/fetch_session.rs`](../src/tui/fetch_session.rs): `F` runs the real
+[`src/frontier.rs`](../../src/frontier.rs) and the pure live view in
+[`src/tui/live.rs`](../../src/tui/live.rs); the real cache observation source is
+[`src/fetch_source.rs`](../../src/fetch_source.rs). T2e wires it into
+[`src/tui/fetch_session.rs`](../../src/tui/fetch_session.rs): `F` runs the real
 `fetch` command on a worker and the UI polls the cache every 100 ms. The
 monitor itself adds no command, no write path, and no network call. Read with
-[`TUI.md`](TUI.md), [`PROGRESS.md`](PROGRESS.md) and [`NEXT.md`](NEXT.md), which
+[`TUI.md`](../../TUI.md), [`PROGRESS.md`](../../PROGRESS.md) and [`NEXT.md`](../../NEXT.md), which
 wins on order.
 
 ## 1. The graph

@@ -9,7 +9,7 @@ Written 2026-11-08. Revised after review: the live tree is borrowed from
 `nix-output-monitor` (nom), not competed with.
 
 Read with [`TUI.md`](TUI.md) (the shell, gates and keys),
-[`docs/ANIMATION.md`](docs/ANIMATION.md) (the execution frontier: states,
+[`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md) (the execution frontier: states,
 readiness, parallel fronts), [`NEXT.md`](NEXT.md) (order of work),
 [`spec.md`](spec.md) (user flow) and [`context.md`](context.md) (edge cases).
 `NEXT.md` wins on order.
@@ -22,7 +22,7 @@ The Markdown files remain the contract; the HTML shows the frames and the
 terminal limits together. The HTML studies are archived on the
 `archive/prototype-studies` branch so the review diff stays renderable.
 
-Capture study: [`docs/NOM.md`](docs/NOM.md) compares a real `nh home switch` run
+Capture study: [`docs/10-architecture/NOM.md`](docs/10-architecture/NOM.md) compares a real `nh home switch` run
 with the current prefetch frame and orders the T2 adoption. The playable visual
 is [`prototype/nom-study.html`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/nom-study.html); the still is
 [`prototype/shots/nom-study.png`](https://github.com/PremModhaOfficial/aepm/blob/archive/prototype-studies/prototype/shots/nom-study.png).
@@ -101,7 +101,7 @@ is the line between a monitor and a screensaver.
 The ready set is a **frontier**, not a list. Nodes whose required incoming
 edges are satisfied are ready together; a join waits for every required edge.
 Parsing preserves that partial order and never invents a single sequence.
-[`docs/ANIMATION.md`](docs/ANIMATION.md) has the formal states, the readiness
+[`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md) has the formal states, the readiness
 rule and worked diamond and two-root examples.
 
 Rules:
@@ -375,7 +375,7 @@ forest: roots are pending packages with no pending dependent, printed
 bottom-up, so each root is the last row of its own subtree. There is no
 synthetic install node. The last child gets `┌─`, earlier children get `├─`,
 and non-last ancestors keep a `│` lane. The ASCII frame uses `` `-- `` / `|-- ` /
-`|`. The `install N packages` total is header context. See `docs/NOM.md` for
+`|`. The `install N packages` total is header context. See `docs/10-architecture/NOM.md` for
 the measured grammar.
 
 - Every row is one package. Children are direct dependencies.
@@ -486,7 +486,7 @@ pub struct TreeRow {
 ```
 
 The reducer and frontier model are in
-[`docs/ANIMATION.md`](docs/ANIMATION.md). `ProgressReport` is the plan
+[`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md). `ProgressReport` is the plan
 snapshot; it is not the mutable graph.
 
 Collectors:

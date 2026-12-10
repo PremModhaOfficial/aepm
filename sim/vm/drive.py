@@ -273,15 +273,14 @@ def network(console, hostname):
 
 
 def run_stage(console, number, timeout=STAGE_TIMEOUT):
+    """Run one stage; its verdict is the exit code, its transcript the log."""
     script = f"{BASE}/sim/vm/scenarios/{number}"
     line = (
         f"curl -fsS {script} -o /root/stage.sh && VM_BASE_URL={BASE} bash /root/stage.sh"
     )
-    print(f"drive: stage {number.split('-')[0]}", flush=True)
     status = console.run(line, timeout)
     if status != 0:
         die(f"stage {number} failed with exit {status}")
-    print(f"drive: stage {number.split('-')[0]} passed", flush=True)
 
 
 def stop_vm(console, proc, what, timeout=120):

@@ -290,7 +290,7 @@ head.
   <https://commandcode.ai/docs/studio#api-keys> and run
   `gh secret set COMMAND_CODE_API_KEY`.
 - Commands: `/describe`, `/review`, `/improve` (manual), `/ask <question>`.
-- Agent contract: [`AGENTS.md`](AGENTS.md) → "Agent review surface".
+- Agent contract: [`docs/30-rules/RULES.md`](docs/30-rules/RULES.md) → "Agent review surface".
 - Agent state: `scripts/review-state.sh [<pr>]`; add `--findings` for the list.
 - The `Review Gate` check is evaluated after every review run, the only trigger
   that cannot be forged. It reads the review only: CI and `Sim` stay the
@@ -323,16 +323,29 @@ head.
 - A review that cannot run fails the check. It never reports green.
 - Fork PRs are skipped because GitHub does not expose secrets to them.
 
+## Terminal recordings
+
+`scripts/record-cast.py` records CLI/TUI runs as asciicast v2 (`.cast`) so you
+can replay and classify behavior as right, wrong, needed, novel, or not needed.
+Casts are review artifacts, not committed proof; `*.cast` and `/casts/` are
+gitignored. See [`docs/RECORDING.md`](docs/RECORDING.md).
+
+```sh
+scripts/record-cast.py -o /tmp/aepm-help.cast -- aepm --help
+scripts/record-cast.py -o /tmp/tui.cast --cols 120 --rows 40 -- aepm tui --render-once
+```
+
 ## Docs
 
 - [`NEXT.md`](NEXT.md) — the working plan: decisions, phases, acceptance criteria
 - [`spec.md`](spec.md) — plain-language flow and the five ways to break an Arch box
 - [`PROGRESS.md`](PROGRESS.md) — prefetch-aware dependency tree: states, edges, tree, replay
 - [`TUI.md`](TUI.md) — terminal UI spec: screens, keys, action safety
-- [`docs/ANIMATION.md`](docs/ANIMATION.md) — DAG execution frontier: readiness, parallel fronts, replay
+- [`docs/10-architecture/ANIMATION.md`](docs/10-architecture/ANIMATION.md) — DAG execution frontier: readiness, parallel fronts, replay
 - [`docs/CI-ARCHITECTURE.md`](docs/CI-ARCHITECTURE.md) — what the checks cost, measured; what good looks like; the ranked changes
 - [`context.md`](context.md) — implementation notes and edge cases
 - [`sim/README.md`](sim/README.md) — simulation harness
+- [`docs/RECORDING.md`](docs/RECORDING.md) — record CLI/TUI sessions as asciicast v2 for review
 - [`AGENTS.md`](AGENTS.md) — operating rules and definition of done
 - [`.github/PR-AGENT.md`](.github/PR-AGENT.md) — review bot decisions and sources
 
