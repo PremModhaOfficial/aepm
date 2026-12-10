@@ -26,13 +26,20 @@ are filled in. Change them here first, then implement.
 
 ### D2. Privilege model
 
-- The binary runs as the user. `fetch` calls
+Superseded 2026-12-10 by the mirror pivot (below): the background sudoers rule
+is removed. The old text, for the record:
+
+- ~~The binary runs as the user. `fetch` calls
   `sudo -n /usr/bin/pacman -Syuw --noconfirm`, the exact command in the sudoers
-  rule. No wildcards.
+  rule. No wildcards.~~
 - If euid is already 0, call pacman directly. This is for containers and for an
   optional system-level timer, not for normal use.
+- The prefetch runs as the user, never with sudo. Sudo is asked for only when
+  the user actually updates the system (`install`, the real pacman/yay
+  transaction).
+- `init` writes no sudoers rule. `doctor` reports if an old rule is still
+  installed.
 - `install` and all AUR work run as the user, never with sudo.
-- `init` writes the sudoers line, never a blanket NOPASSWD rule.
 
 ### D3. Install interactivity
 
@@ -53,11 +60,36 @@ are filled in. Change them here first, then implement.
 ### D5. Clean
 
 - Dry-run is the default. `--apply` is required to delete anything.
-- Download cache: `paccache` only, policy from flags. Default `-rk1`.
+- Download cache: prune against the installed set (packages no longer
+  installed go; installed ones keep the newest version), plus `paccache`
+  policy from flags. Default `-rk1`. The mirror pivot (below) makes the
+  installed set the owner of this policy.
 - yay build cache: only directories older than 30 days, and only after
   `pacman -Q` confirms the package is installed.
 - aurto repo and build chroots: report only. Never delete automatically.
 - Logs and snapshots: report only in v1.
+
+### D8. Mirror backend (2026-12-10 pivot)
+
+`#210`. The download backend changes from `pacman -Syuw` against upstream to
+an unprivileged, system-scoped local mirror on `127.0.0.1`.
+
+- Prefetch runs as the user on a timer (`hourly` plus network-up), pulls the
+  upstream `.db` files, diffs them against installed packages, and downloads
+  only the pending `.pkg.tar.zst` and `.sig` into the user cache.
+- Nothing writes `/var/lib/pacman/sync/` during prefetch: no partial-upgrade
+  window, no background sudo, no sudoers rule.
+- At update time pacman/yay is pointed at the mirror (or the prefetched files
+  are bridged into its cache) and sudo is asked for once, for the real
+  transaction.
+- The bridge is not decided yet: copy/hardlink into
+  `/var/cache/pacman/pkg` versus a per-operation `--config`/`--dbpath`
+  override. Both are benchmarked in the sim (safe, `--network none`) on
+  wall time, disk cost and failure modes before one is chosen.
+- The mirror proxies uncached requests upstream so a brand-new package still
+  installs.
+- The existing `CommandRunner` trait is the seam: the TUI, gates and state
+  files keep their interfaces.
 
 ### D6. Exit codes
 

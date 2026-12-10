@@ -323,6 +323,18 @@ head.
 - A review that cannot run fails the check. It never reports green.
 - Fork PRs are skipped because GitHub does not expose secrets to them.
 
+## Terminal recordings
+
+`scripts/record-cast.py` records CLI/TUI runs as asciicast v2 (`.cast`) so you
+can replay and classify behavior as right, wrong, needed, novel, or not needed.
+Casts are review artifacts, not committed proof; `*.cast` and `/casts/` are
+gitignored. See [`docs/RECORDING.md`](docs/RECORDING.md).
+
+```sh
+scripts/record-cast.py -o /tmp/aepm-help.cast -- aepm --help
+scripts/record-cast.py -o /tmp/tui.cast --cols 120 --rows 40 -- aepm tui --render-once
+```
+
 ## Docs
 
 - [`NEXT.md`](NEXT.md) — the working plan: decisions, phases, acceptance criteria
@@ -333,6 +345,7 @@ head.
 - [`docs/CI-ARCHITECTURE.md`](docs/CI-ARCHITECTURE.md) — what the checks cost, measured; what good looks like; the ranked changes
 - [`context.md`](context.md) — implementation notes and edge cases
 - [`sim/README.md`](sim/README.md) — simulation harness
+- [`docs/RECORDING.md`](docs/RECORDING.md) — record CLI/TUI sessions as asciicast v2 for review
 - [`AGENTS.md`](AGENTS.md) — operating rules and definition of done
 - [`.github/PR-AGENT.md`](.github/PR-AGENT.md) — review bot decisions and sources
 
