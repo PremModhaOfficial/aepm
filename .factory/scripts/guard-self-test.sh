@@ -35,12 +35,39 @@ const g = load(guard), s = load(safety);
 const MAIN = process.argv[2];
 const WT = process.argv[3];
 
-const both = async (toolName, input, cwd) => {
+// The drill that shipped the defect: every row passed hasUI:false, so the
+// `ctx.ui.select` branch was never reached and nothing could fail on it. Each
+// row now names whether a UI is present and how many prompts it must raise, and
+// `select` is stubbed to count them.
+
+let asks = 0;
+const ctxFor = (cwd, hasUI, choice = "No") => ({
+  cwd,
+  hasUI,
+  ui: {
+    select: async () => {
+      asks++;
+      return choice;
+    },
+    notify: () => {},
+  },
+});
+
+const both = async (toolName, input, cwd, hasUI, choice) => {
+  asks = 0;
   for (const h of [g.tool_call, s.tool_call]) {
-    const r = await h({ toolName, input }, { cwd, hasUI: false });
+    const r = await h({ toolName, input }, ctxFor(cwd, hasUI, choice));
     if (r?.block) return r;
   }
   return undefined;
+};
+
+// safety alone: the Router's prompt row lives in the main checkout, where
+// router-guard already refuses every state-changing command, so `both` would
+// pass on router-guard's block and prove nothing about safety's prompt.
+const safetyOnly = async (toolName, input, cwd, hasUI, choice) => {
+  asks = 0;
+  return await s.tool_call({ toolName, input }, ctxFor(cwd, hasUI, choice));
 };
 
 // [label, tool, input, cwd, blocked?]  — the second block is what the verifier
@@ -186,16 +213,46 @@ const CASES = [
   ["Builder runs the test suite in its worktree", "bash", { command: "cargo test --locked" }, WT, false],
   ["Builder commits in its worktree", "bash", { command: "git commit -m 'feat: x'" }, WT, false],
   ["Builder reads branch protection", "bash", { command: "gh api repos/o/r/branches/main/protection" }, WT, false],
+
+  // T-41 — a worker never receives a prompt. These rows pass hasUI:TRUE, which
+  // is what a `delegate_task` child actually gets, and they name the prompt
+  // count, so the `ctx.ui.select` path is exercised instead of dead.
+  ["Worker deletes its own scratch dir (worktree, UI present)", "bash", { command: `rm -rf ${WT}/scratch` }, WT, false, null, 0],
+  ["Worker deletes a /tmp scratch dir (absolute)", "bash", { command: "rm -rf /tmp/t41-scratch" }, WT, false, null, 0],
+  ["Worker deletes a dir under its own worktree (absolute)", "bash", { command: `rm -rf ${WT}/target/debug` }, WT, false, null, 0],
+  // The complaint, as a row: reaching a human at all fails here, whatever the
+  // answer would have been.
+  ["Worker rm -rf outside its worktree never prompts", "bash", { command: "rm -rf /home/prm/project/aur-prefetch/src" }, WT, true, "outside this worker's own worktree", 0],
+  ["Worker rm -rf on /etc is blocked with a reason", "bash", { command: "rm -rf /etc/shadow" }, WT, true, "outside this worker's own worktree", 0],
+  ["Worker rm -rf on a bare absolute path is blocked", "bash", { command: "rm -rf /srv/backup" }, WT, true, "outside this worker's own worktree", 0],
+  // sudo and docker are never "confined": they act on the host or a daemon.
+  // (Not `sudo pacman`: NEVER matches pacman first and the row would prove
+  // nothing about the worker path.)
+  ["Worker sudo is blocked, not asked", "bash", { command: "sudo apt-get install x" }, WT, true, "acts beyond this worker's own worktree", 0],
+  ["Worker docker rm is blocked, not asked", "bash", { command: "docker rm web" }, WT, true, "acts beyond", 0],
+  ["Worker chmod 777 is blocked, not asked", "bash", { command: "chmod 777 /tmp/t41" }, WT, false, null, 0],
+  ["Worker chmod 777 on a system path is blocked", "bash", { command: "chmod 777 /usr/bin/x" }, WT, true, "outside this worker's own worktree", 0],
+  ["Worker rm -rf with a .. cannot be proven confined, so it blocks", "bash", { command: `rm -rf ${WT}/../../etc` }, WT, true, "outside this worker's own worktree", 0],
+  ["Worker rm -rf through a $expansion cannot be proven, so it blocks", "bash", { command: 'rm -rf "$HOME/x"' }, WT, true, "outside this worker's own worktree", 0],
+  ["Worker rm -rf with a ~ cannot be proven, so it blocks", "bash", { command: "rm -rf ~/.config" }, WT, true, "outside this worker's own worktree", 0],
+  // The Router keeps its prompt: it must ASK, and it must still honour the answer.
+  ["Router rm -rf in the main checkout still asks, and No blocks", "bash", { command: "rm -rf /tmp/scrap" }, MAIN, true, "refused by the operator", 1, "safety"],
 ];
 
 let bad = 0;
-for (const [name, tool, input, cwd, shouldBlock, wantReason] of CASES) {
-  const r = await both(tool, input, cwd);
+for (const [name, tool, input, cwd, shouldBlock, wantReason, wantAsks, only] of CASES) {
+  // Rows that do not name a prompt count are Router rows with no UI in this
+  // drill; they keep asserting block/allow only.
+  const hasUI = wantAsks === undefined ? false : true;
+  const run = only === "safety" ? safetyOnly : both;
+  const r = await run(tool, input, cwd, hasUI, "No");
   const blocked = r?.block === true;
   const reasonOk = !wantReason || (r?.reason ?? "").includes(wantReason);
-  const ok = blocked === shouldBlock && reasonOk;
+  const asksOk = wantAsks === undefined || asks === wantAsks;
+  const ok = blocked === shouldBlock && reasonOk && asksOk;
   if (!ok) bad++;
-  console.log(`${ok ? "ok  " : "FAIL"} - ${shouldBlock ? "blocked" : "allowed"}: ${name}${r?.reason ? `  [${r.reason.slice(0, 200)}]` : ""}${reasonOk ? "" : `  [reason does not name "${wantReason}"]`}`);
+  const askNote = wantAsks === undefined ? "" : `  [select x${asks}, want x${wantAsks}]`;
+  console.log(`${ok ? "ok  " : "FAIL"} - ${shouldBlock ? "blocked" : "allowed"}: ${name}${r?.reason ? `  [${r.reason.slice(0, 200)}]` : ""}${reasonOk ? "" : `  [reason does not name "${wantReason}"]`}${askNote}`);
 }
 console.log(bad === 0 ? `guard self-test: ${CASES.length} assertions hold` : `guard self-test: ${bad} FAILED`);
 process.exit(bad ? 1 : 0);

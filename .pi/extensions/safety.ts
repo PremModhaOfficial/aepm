@@ -56,12 +56,44 @@ const NEVER = [
 ];
 
 // Always dangerous: confirmable in the TUI, blocked when there is no human to ask.
+// `scoped` is whether the damage is bounded by the paths in the command. Only a
+// scoped command can be proven confined to a worker's sandbox; `sudo` and
+// `docker` act on the host or a daemon, so a worker never proceeds with them
+// however its paths read.
 const CONFIRM = [
-  /\brm\s+(-[a-z]*r[a-z]*|--recursive)/i,
-  /\bsudo\b/i,
-  /\b(chmod|chown)\b.*777/,
-  /\bdocker\s+(rm|system)\b/,
+  { re: /\brm\s+(-[a-z]*r[a-z]*|--recursive)/i, scoped: true },
+  { re: /\bsudo\b/i, scoped: false },
+  { re: /\b(chmod|chown)\b.*777/, scoped: true },
+  { re: /\bdocker\s+(rm|system)\b/, scoped: false },
 ];
+
+// A delegated worker (`delegate_task`) runs inside a TUI, so `ctx.hasUI` is true
+// for it and every `rm -rf` in its own scratch dir became a question in the
+// human's inbox. A worker is identified by its cwd being a worktree; its own
+// worktree and /tmp are its sandbox, and it never prompts for either.
+//
+// Confinement is read off the command's own absolute paths, never guessed. A
+// `~`, a `$expansion` or a `..` could reach outside and cannot be resolved
+// here, so each counts as outside.
+function confined(cmd: string, cwd: string): boolean {
+  if (/(^|[\s"'=:(])~/.test(cmd)) return false;
+  if (/(^|[\s"'=:(])\$/.test(cmd)) return false;
+  // `..` as a segment, anywhere: `$WT/../../etc` starts with cwd and would
+  // otherwise read as confined.
+  if (/\.\.(\/|\s|$)/.test(cmd)) return false;
+  const abs = cmd.match(/(?:^|[\s"'=:(])(\/[^\s"'`;&|)<>]*)/g) ?? [];
+  return abs.every((m) => {
+    const p = m.replace(/^[\s"'=:(]+/, "");
+    return p === "/tmp" || p.startsWith("/tmp/") || p === cwd || p.startsWith(cwd + "/");
+  });
+}
+
+// The ticket a worker is building, for the refusal reason. The brief exports it;
+// when it does not, the worktree is named instead of inventing an id.
+function ticket(): string {
+  const id = process.env.AEPM_TICKET ?? process.env.FACTORY_TICKET ?? "";
+  return id ? ` for ${id}` : "";
+}
 
 export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
@@ -71,8 +103,22 @@ export default function (pi: ExtensionAPI) {
       if (never) {
         return { block: true, reason: `safety: blocked — ${never.why}. This is a hard rule, not a preference.` };
       }
-      const dangerous = CONFIRM.find((re) => re.test(cmd));
+      const dangerous = CONFIRM.find((c) => c.re.test(cmd));
       if (dangerous) {
+        // A worker never receives a prompt: confined work proceeds silently,
+        // anything else blocks. Only the Router in the main checkout asks.
+        if (isWorktree(ctx.cwd)) {
+          if (dangerous.scoped && confined(cmd, ctx.cwd)) return undefined;
+          return {
+            block: true,
+            reason:
+              `safety: blocked${ticket()} — \`${cmd}\` ` +
+              (dangerous.scoped
+                ? `reaches outside this worker's own worktree (${ctx.cwd}) and /tmp`
+                : `acts beyond this worker's own worktree (${ctx.cwd})`) +
+              `. A worker never prompts a human for this; the Router decides it.`,
+          };
+        }
         if (!ctx.hasUI) return { block: true, reason: "safety: dangerous command with no UI to confirm it" };
         const choice = await ctx.ui.select(`Dangerous command:\n\n  ${cmd}\n\nAllow?`, ["No", "Yes"]);
         if (choice !== "Yes") return { block: true, reason: "safety: refused by the operator" };
