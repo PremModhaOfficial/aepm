@@ -9,6 +9,8 @@ set -euo pipefail
 FACTORY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CFG="$FACTORY/config.yml"
 # "|" is the delimiter: the replacement text itself contains "/"
+# `mode:` here is the one JUDGED file the factory writes: the gate judges config.yml, and
+# router-guard.ts admits `pause`/`resume` by name and logs it. Keep it anchored to ^mode:.
 setmode() { sed -i "s|^mode: .*|mode: $1|" "$CFG"; }
 
 case "${1:-pause}" in
