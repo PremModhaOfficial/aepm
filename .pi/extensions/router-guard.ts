@@ -83,7 +83,7 @@ const ALLOWED_SHAPES: { re: RegExp; what: string; judged?: string }[] = [
     what: "ticket.sh bookkeeping",
   },
   {
-    re: /^bash\s+\.factory\/scripts\/(?:sweep|brief|setup-card|selftest|guard-self-test|event)\.sh\b/,
+    re: /^bash\s+\.factory\/scripts\/(?:sweep|brief|setup-card|selftest|guard-self-test|safety-self-test|event)\.sh\b/,
     what: "a named factory script",
   },
   { re: /^bash\s+\.factory\/scripts\/stop\.sh\s+status\b/, what: "stop.sh status (read-only)" },

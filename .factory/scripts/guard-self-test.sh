@@ -236,7 +236,7 @@ const CASES = [
   ["Worker rm -rf through a $expansion cannot be proven, so it blocks", "bash", { command: 'rm -rf "$HOME/x"' }, WT, true, "outside this worker's own worktree", 0],
   ["Worker rm -rf with a ~ cannot be proven, so it blocks", "bash", { command: "rm -rf ~/.config" }, WT, true, "outside this worker's own worktree", 0],
   // The Router keeps its prompt: it must ASK, and it must still honour the answer.
-  ["Router rm -rf in the main checkout still asks, and No blocks", "bash", { command: "rm -rf /tmp/scrap" }, MAIN, true, "refused by the operator", 1, "safety"],
+  ["Router rm -rf outside /tmp still asks, and No blocks", "bash", { command: "rm -rf scrap" }, MAIN, true, "refused by the operator", 1, "safety"],
 ];
 
 let bad = 0;
