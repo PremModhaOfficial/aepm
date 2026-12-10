@@ -102,6 +102,20 @@ if ! git diff --quiet -- prototype/web/aepm.html; then
   exit 1
 fi
 
+echo "=== factory self-tests (the guard and the drills) ==="
+# T-42 — measured: these ran nowhere. Neither ci.sh nor a workflow invoked them,
+# so a guard hunk or a self-test drill could be reverted with CI green and the
+# count nobody re-ran. Same rule as cargo-deny below: a check that cannot run
+# fails loudly instead of being skipped.
+# $FACTORY is spelled apart from the script names: scripts/check-ci-architecture.sh
+# counts the `scripts/...` literals in ci.sh against the doc's gate table, and
+# these are factory self-tests, not entries in that table.
+FACTORY=.factory/scripts
+for t in "$FACTORY/guard-self-test.sh" "$FACTORY/selftest.sh"; do
+  [ -x "$t" ] || { echo "::error::$t is missing or not executable — the factory self-tests cannot be skipped"; exit 1; }
+  bash "$t"
+done
+
 echo "=== clippy (deny warnings) ==="
 cargo clippy --all-targets --all-features --locked -- -D warnings
 
