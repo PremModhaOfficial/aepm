@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: read
+  # The prune step at the end of a `main` push DELETEs cache entries; nothing
+  # else in this workflow writes through the Actions API.
+  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -83,3 +86,64 @@ jobs:
           path: sim-logs/
           if-no-files-found: warn
           retention-days: 14
+      # The sim image's layers would share the 10 GB repository cache with the
+      # rust-cache entries that save 3.6-9.7s of every CI job, and eviction is
+      # LRU across all of them: an unpruned sim cache evicts the cheap wins
+      # first. Only a `main` push writes that cache, so only a `main` push
+      # prunes it, after the run it has to keep has succeeded.
+      - name: Prune old sim cache entries
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && success()
+        # Disk hygiene, not a gate: the block below warns and exits 0 on every
+        # fault, and this keeps a bug in it from reddening `Arch simulation`.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # --- prune-sim-cache:begin ---
+          # Deletes sim cache entries created before this run started. Never its
+          # own: buildx exports mid-run, so "older than now" would match them.
+          set -uo pipefail
+          warn() { echo "::warning::prune-sim-cache: $*"; }
+          repo="${GITHUB_REPOSITORY:-}"
+          run_id="${GITHUB_RUN_ID:-}"
+          if [[ -z $repo || -z $run_id ]]; then
+            warn "GITHUB_REPOSITORY/GITHUB_RUN_ID unset, so there is nothing to age against; deleted nothing"
+            exit 0
+          fi
+          started=$(gh api "repos/$repo/actions/runs/$run_id" --jq .run_started_at 2>&1) || {
+            warn "cannot read this run's start time, so nothing can be called older than it; deleted nothing ($started)"
+            exit 0
+          }
+          if [[ -z $started ]]; then
+            warn "this run has no start time; deleted nothing"
+            exit 0
+          fi
+          caches=$(gh api --paginate "repos/$repo/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | [.id, .key, .created_at, .size_in_bytes] | @tsv' 2>&1) || {
+            warn "cannot list the repository caches; deleted nothing ($caches)"
+            exit 0
+          }
+          deleted=0 bytes=0 kept=0
+          while IFS=$'\t' read -r id key created size; do
+            [[ -n ${id:-} ]] || continue
+            # Only the sim image. The rust-cache keys are the budget this protects.
+            if ! grep -Eq 'buildkit-blob|index-aepm-sim' <<<"$key"; then
+              kept=$((kept + 1))
+              continue
+            fi
+            # ISO-8601 `Z` stamps compare chronologically as strings; both sides
+            # cut to the second so a cache's fractional seconds cannot order it
+            # against the run start's whole seconds.
+            if [[ ! ${created:0:19} < ${started:0:19} ]]; then
+              kept=$((kept + 1))
+              continue
+            fi
+            if gh api -X DELETE "repos/$repo/actions/caches/$id" >/dev/null 2>&1; then
+              deleted=$((deleted + 1))
+              bytes=$((bytes + size))
+            else
+              warn "could not delete sim cache entry $key ($id); it ages out on its own"
+            fi
+          done <<<"$caches"
+          echo "prune-sim-cache: deleted $deleted entr(ies), $bytes byte(s); kept $kept (this run's, and every non-sim key); cutoff $started"
+          # --- prune-sim-cache:end ---
